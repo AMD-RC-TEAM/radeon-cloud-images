@@ -8,5 +8,8 @@ with JupyterLab. No custom nodes, models or workflows are bundled.
 - Open it from your browser: `sh /var/run/secrets/frp-self-service/install` (once, in a Notebook terminal), then in a
   new terminal `rc-tunnel expose --port 8188`; it prints an https://rc-<id>.radeon.firstdg.ai address.
 - Custom nodes: clone them into `/opt/ComfyUI/custom_nodes/` and restart ComfyUI.
+- Memory: pinned host memory and async weight offload are off by default, however ComfyUI is started (on this GPU
+  they could reset the GPU under RAM pressure; no measured speed cost). `RC_COMFYUI_UPSTREAM_MEMORY=1` turns ComfyUI's own
+  defaults back on.
 
 Models download from Hugging Face; set `HF_ENDPOINT` to a mirror if huggingface.co is not reachable.
