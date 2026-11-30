@@ -65,11 +65,11 @@ box(1, 2, 40, 22, "Image build (CI, merge = release)", [
     "   autostart extension (no notebooks: the template adds them)"], edge=ORANGE)
 arrow(41.3, 13, 46.7, 22)
 
-# Memory budget (measured in the instance shape, bundle v3.5.2 (= v3.5.1 engine), s-055, 11-30)
+# Memory budget (measured in the instance shape, bundle v3.6.2, s-055, 11-30; peak = non-reclaimable memory)
 bx = fig.add_axes([0.06, 0.07, 0.88, 0.17]); bx.set_facecolor(SURFACE)
 segs = [("engine working memory\n~18 GiB incl. 8.9 GiB pinned", 18.0, BLUE),
-        ("conversation cache (≤24 GiB)\npeak with engine: 38.2 GiB", 20.2, ORANGE),
-        ("page cache for the model files\nthe kernel reclaims it at the limit", 55.0 - 38.2, AQUA)]
+        ("conversation cache (≤24 GiB) + longest prompt\npeak with engine: 41.4 GiB", 23.4, ORANGE),
+        ("page cache for the model files\nthe kernel reclaims it at the limit", 55.0 - 41.4, AQUA)]
 left = 0
 for label, w, c in segs:
     bx.barh(0, w - 0.25, left=left, height=0.55, color=c, edgecolor=SURFACE, linewidth=2)
@@ -81,7 +81,7 @@ bx.set_xticks(range(0, 56, 5)); bx.tick_params(axis="x", colors=INK2, labelsize=
 for s in ("top", "right", "left"):
     bx.spines[s].set_visible(False)
 bx.spines["bottom"].set_color(GRID)
-bx.set_title("Memory budget inside the 55 GiB pod, bundle v3.5.2 with a full conversation cache: 0 OOM kills.  1 / 2 users: ~84 / ~104 tok/s",
+bx.set_title("Memory budget inside the 55 GiB pod, bundle v3.6.2 with a full conversation cache: 0 OOM kills.  1 user ~82 tok/s; 2 users ~105 tok/s total (~52 each)",
              fontsize=10.5, color=INK, loc="left", pad=16, fontweight="bold")
 fig.savefig(sys.argv[1], facecolor=SURFACE)
 print("wrote", sys.argv[1])

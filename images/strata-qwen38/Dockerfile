@@ -24,10 +24,10 @@ RUN sh /tmp/add_jupyterlab.sh && rm -f /tmp/add_jupyterlab.sh && \
 # It was copied there from radeon-engine4's artifact server after checking its SHA256SUMS; the sha is checked again here.
 # Written without a registry, like FROM: tools/release.py points `rc-artifacts/...` at our Harbor at build time
 # (repo README: "Build inputs from Harbor"). To update: push the new bundle the same way, change these three lines, re-measure.
-# Bundle b0-1x-v3.5.2 (v3.5.1 engine + strata-numa thread re-pin + fit_max_tokens); its install dir is still b0/v3.5.1.
-ARG STRATA_BUNDLE_VERSION=v3.5.1
-ARG STRATA_BUNDLE_SHA256=c1d2895625b60123cfad67104ac8c996b5007948c7937d2230887b6740a12525
-COPY --from=rc-artifacts/strata-bundle@sha256:9d110b44bd833efcfaab6c400ffdf69b1b48f8f0f5adb29a1a7b326bb4973686 /bundle/context.tgz /tmp/strata/context.tgz
+# Bundle b0-1x-v3.6.2 (v3.6 engine with pe-defer + strata-numa thread re-pin + fit_max_tokens); its install dir is b0/v3.6.
+ARG STRATA_BUNDLE_VERSION=v3.6
+ARG STRATA_BUNDLE_SHA256=92e7fc9fee5a4c17b4bbc008d90de6341713d0d980e24e2f222c38d05a39911e
+COPY --from=rc-artifacts/strata-bundle@sha256:3c50a25796a2b203bd7f9d9cc8ce899cfc90b9b4342c9129f716673edaf87233 /bundle/context.tgz /tmp/strata/context.tgz
 COPY add_strata.sh /tmp/add_strata.sh
 RUN sh /tmp/add_strata.sh && rm -f /tmp/add_strata.sh
 
