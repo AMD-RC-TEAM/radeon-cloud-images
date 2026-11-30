@@ -16,7 +16,7 @@ set -eu
 root=${KEEP_IMAGE_ENV_ROOT:-}   # tests only: write under this directory instead of /
 snippet=/etc/profile.d/zz-rc-image-env.sh
 LISTS="PATH LD_LIBRARY_PATH LIBRARY_PATH PYTHONPATH CPATH PKG_CONFIG_PATH"
-VALUE_RE='^(VIRTUAL_ENV|CONDA_[A-Z0-9_]+|ROCM_[A-Z0-9_]+|HIP_[A-Z0-9_]+|HSA_[A-Z0-9_]+|HCC_[A-Z0-9_]+|MIOPEN_[A-Z0-9_]+|PYTORCH_[A-Z0-9_]+|TORCH_[A-Z0-9_]+|VLLM_[A-Z0-9_]+|SGLANG_[A-Z0-9_]+|AMDGPU_[A-Z0-9_]+|GPU_[A-Z0-9_]+|NCCL_[A-Z0-9_]+|RCCL_[A-Z0-9_]+|LANG|LC_ALL)$'
+VALUE_RE='^(VIRTUAL_ENV|CONDA_[A-Z0-9_]+|ROCM_[A-Z0-9_]+|HIP_[A-Z0-9_]+|HSA_[A-Z0-9_]+|HCC_[A-Z0-9_]+|MIOPEN_[A-Z0-9_]+|PYTORCH_[A-Z0-9_]+|TORCH_[A-Z0-9_]+|VLLM_[A-Z0-9_]+|SGLANG_[A-Z0-9_]+|AMDGPU_[A-Z0-9_]+|GPU_[A-Z0-9_]+|NCCL_[A-Z0-9_]+|RCCL_[A-Z0-9_]+|OLLAMA_[A-Z0-9_]+|LANG|LC_ALL)$'
 SECRET_RE='(KEY|TOKEN|SECRET|PASSWORD)'
 # Build arguments are visible to RUN steps as variables but are not the image's environment; release.py passes
 # their names (minus any also set by ENV) so they are never kept, whatever their name.
