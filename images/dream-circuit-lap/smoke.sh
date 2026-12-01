@@ -45,6 +45,8 @@ cd "$COMFY_DIR"
 for i in $(seq 1 120); do curl -sf http://127.0.0.1:8188/system_stats >/dev/null && break; sleep 3; done
 curl -sf http://127.0.0.1:8188/system_stats >/dev/null || { tail -40 /tmp/comfyui.log; echo "FAIL: ComfyUI did not start on 8188"; exit 1; }
 ! grep -q "IMPORT FAILED" /tmp/comfyui.log || { grep -A3 "IMPORT FAILED" /tmp/comfyui.log; echo "FAIL: a node failed to import"; exit 1; }
+! grep -qE "Enabled pinned memory|Using async weight offloading|DynamicVRAM support detected and enabled" /tmp/comfyui.log || { grep -E "pinned memory|async weight|DynamicVRAM" /tmp/comfyui.log; echo "FAIL: ComfyUI started with pinned memory, async offload or dynamic VRAM"; exit 1; }
+echo "memory defaults: pinned host memory, async offload and dynamic VRAM off"
 for node in AMDQwenImage21TextToImage AMDMiniMaxH3FirstLastFrameToVideo; do
   curl -sf "http://127.0.0.1:8188/object_info/$node" | grep -q "\"$node\"" || { echo "FAIL: node $node is not registered"; exit 1; }
 done
