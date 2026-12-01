@@ -4,8 +4,9 @@
 #  2. The baked media match the kept manifest, a clip decodes with av, and the Noto Sans SC fonts load.
 #  3. ComfyUI starts from $COMFY_DIR with both AMD cloud nodes registered (running them needs an H3 key, so only their
 #     registration is checked).
-#  4. The course's car edit graph (Qwen Image 2.1 int8 with the Qwen3-VL 8B int8 text encoder, downloaded by fetch_models.sh) edits a
-#     512x512 reference on the GPU in 8 steps and produces a non-blank PNG.
+#  4. fetch_models.sh downloads the models unless already there (there is no mount in CI), and --check then finds them.
+#  5. The course's car edit graph (Qwen Image 2.1 int8 with the Qwen3-VL 8B int8 text encoder) edits a 512x512
+#     reference on the GPU in 8 steps and produces a non-blank PNG.
 set -euo pipefail
 . "$(dirname "$0")/smoke_lib.sh"
 jupyterlab_fast_path
@@ -31,15 +32,13 @@ for k in ("F1_FONT_REGULAR", "F1_FONT_BOLD"):
 print(f"media: {len(files)} files in {cache}, {clip} decodes ({frame.width}x{frame.height}), fonts load")
 PY
 
-# The models are downloaded at first start, not baked in. In CI they go to the node's persistent HF cache (/hf-cache) so
-# only the first smoke downloads them; the workspace path ComfyUI reads (extra_model_paths.yaml) links there.
+# The models are not baked in. In CI they go to the node's persistent HF cache (/hf-cache) so only the first smoke
+# downloads them; the workspace path ComfyUI reads (extra_model_paths.yaml) links there.
 export DREAM_CIRCUIT_MODELS_DIR=${HF_HOME:-/tmp}/dream-circuit-lap/qwen-image-2.1
-sh /opt/dream-circuit-lap/fetch_models.sh
 mkdir -p /workspace/dream-circuit-lap/models && ln -sfn "$DREAM_CIRCUIT_MODELS_DIR" /workspace/dream-circuit-lap/models/qwen-image-2.1
-grep -qx ready "$DREAM_CIRCUIT_MODELS_DIR/.status" || { cat "$DREAM_CIRCUIT_MODELS_DIR/.status"; echo "FAIL: model download"; exit 1; }
-python3 -c 'import dcl_models_autostart' || { echo "FAIL: dcl_models_autostart not importable"; exit 1; }
-jupyter server extension list 2>&1 | grep -qE "dcl_models_autostart .*enabled" || { echo "FAIL: dcl_models_autostart not enabled"; exit 1; }
-echo "models: ready in $DREAM_CIRCUIT_MODELS_DIR, autostart extension enabled"
+sh /opt/dream-circuit-lap/fetch_models.sh
+sh /opt/dream-circuit-lap/fetch_models.sh --check || { echo "FAIL: models missing after fetch_models.sh"; exit 1; }
+echo "models: ready in $DREAM_CIRCUIT_MODELS_DIR"
 
 cd "$COMFY_DIR"
 (python3 main.py --listen 127.0.0.1 --port 8188 >/tmp/comfyui.log 2>&1 &)

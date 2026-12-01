@@ -1,7 +1,8 @@
 # Dream Circuit Lap course (https://github.com/wangxunx/dream-circuit-lap) on Radeon PRO W7900 / W7900D (gfx1100):
 # ComfyUI v0.45.0 on the PyTorch · Stable base with the course's two cloud nodes and a copy of its media and fonts; the
-# Qwen Image 2.1 models for its local car edit are downloaded into the workspace at first start (fetch_models.sh). The course itself (notebooks/cloud.ipynb) is not baked in: the Radeon
-# Cloud template clones it into /workspace, so course updates need no image rebuild.
+# Qwen Image 2.1 models for its local car edit come from a platform mount or are downloaded on demand (fetch_models.sh).
+# The course itself (notebooks/cloud.ipynb) is not baked in: the Radeon Cloud template clones it into /workspace, so
+# course updates need no image rebuild.
 FROM docker.io/rocm/pytorch:rocm7.14.1_ubuntu24.04_py3.12_pytorch_release_2.12.0@sha256:cc9b00f90b85c97b015b040fa55c8d1b404b7cacc6ad57d74ee3451c97508da1
 
 # The build sets this to a PyPI mirror reachable from the build cluster; it is not kept in the image.
@@ -17,18 +18,16 @@ RUN python3 /tmp/rc/fetch.py src comfyanonymous/ComfyUI ${COMFYUI_COMMIT} /opt/C
  && rm -rf /root/.cache
 
 # The local car edit of chapters 4 and 7 needs the Qwen Image 2.1 files (about 17 GB, models.txt). They are not in the
-# image: fetch_models.sh downloads them into the user's workspace at first start (dcl_models_autostart starts it with
-# JupyterLab), and extra_model_paths.yaml points ComfyUI there. Restarts reuse the downloaded, verified files.
+# image: a pre-loaded read-only mount at /models/dream-circuit-lap is used when the platform provides one (events);
+# otherwise the course notebook runs fetch_models.sh when a user reaches the car edit, downloading them into the
+# workspace once. extra_model_paths.yaml points ComfyUI at both places.
 ARG QWEN_IMAGE_REVISION=aacf31a6d48e707f352ecba714cee0680da3479b
 ENV DREAM_CIRCUIT_MODELS_DIR=/workspace/dream-circuit-lap/models/qwen-image-2.1 QWEN_IMAGE_REVISION=${QWEN_IMAGE_REVISION}
-COPY fetch_models.sh extra_model_paths.yaml dcl_models_autostart.py dcl_models.json /tmp/rc/
+COPY fetch_models.sh extra_model_paths.yaml /tmp/rc/
 RUN install -D -m 755 /tmp/rc/fetch_models.sh /opt/dream-circuit-lap/fetch_models.sh \
  && install -D -m 644 /tmp/rc/fetch.py /opt/dream-circuit-lap/fetch.py \
  && install -D -m 644 /tmp/rc/models.txt /opt/dream-circuit-lap/models.txt \
- && install -D -m 644 /tmp/rc/extra_model_paths.yaml /opt/ComfyUI/extra_model_paths.yaml \
- && site=$(python3 -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])') \
- && install -D -m 644 /tmp/rc/dcl_models_autostart.py "$site/dcl_models_autostart.py" \
- && install -D -m 644 /tmp/rc/dcl_models.json "$(python3 -c 'import sys; print(sys.prefix)')/etc/jupyter/jupyter_server_config.d/dcl_models.json"
+ && install -D -m 644 /tmp/rc/extra_model_paths.yaml /opt/ComfyUI/extra_model_paths.yaml
 
 # The course's historical clips (media/manifest.json, about 72 MB) and Noto Sans SC. The course's fetch_media.py copies
 # them from DREAM_CIRCUIT_MEDIA_CACHE when they match its manifest, and falls back to them when a download fails.
