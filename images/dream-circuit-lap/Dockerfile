@@ -21,9 +21,9 @@ RUN python3 /tmp/rc/fetch.py src comfyanonymous/ComfyUI ${COMFYUI_COMMIT} /opt/C
  && rm -rf /root/.cache
 
 # The local car edit of chapters 4 and 7 needs the Qwen Image 2.1 files (about 17 GB, models.txt). They are not in the
-# image: a pre-loaded read-only mount at /models/dream-circuit-lap is used when the platform provides one (events);
-# otherwise the course notebook runs fetch_models.sh when a user reaches the car edit, downloading them into the
-# workspace once. extra_model_paths.yaml points ComfyUI at both places.
+# image: a pre-loaded read-only mount at /models/dream-circuit-lap/Qwen-Image-2.1 is used when the platform provides
+# one (events); otherwise the course notebook runs fetch_models.sh when a user reaches the car edit, downloading them
+# into the workspace once. extra_model_paths.yaml points ComfyUI at both places.
 ARG QWEN_IMAGE_REVISION=aacf31a6d48e707f352ecba714cee0680da3479b
 ENV DREAM_CIRCUIT_MODELS_DIR=/workspace/dream-circuit-lap/models/qwen-image-2.1 QWEN_IMAGE_REVISION=${QWEN_IMAGE_REVISION}
 COPY fetch_models.sh extra_model_paths.yaml /tmp/rc/
