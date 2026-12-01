@@ -1,6 +1,6 @@
 #!/bin/bash
 # Smoke for the ComfyUI image on one W7900D: the launch fast path, the start command, and one real render.
-#  1. JupyterLab fast path (no pip install at launch), gfx1100 visible to torch.
+#  1. JupyterLab fast path (no pip install at launch), gfx1100 visible to torch; pinned memory and async offload off.
 #  2. `comfyui-start` serves ComfyUI on 8188, and a Stable Diffusion 1.5 fp16 txt2img prompt (512x512, 12 steps)
 #     produces a non-blank PNG. The checkpoint is fetched at test time through $HF_ENDPOINT (not baked), with retries.
 set -euo pipefail
@@ -11,6 +11,12 @@ grep -m1 -E 'gfx11[0-9]{2}' <<<"$(rocminfo)"
 python3 -c 'import torch; print("torch", torch.__version__); assert torch.cuda.is_available()'
 python3 -c 'import sys; sys.path.insert(0, "/opt/ComfyUI"); import comfyui_version as v; print("ComfyUI", v.__version__)'
 command -v comfyui-start >/dev/null || { echo "FAIL: comfyui-start missing"; exit 1; }
+# Memory defaults (rc_memory_defaults.py): off for any start path, ComfyUI's own defaults back with the opt-out.
+mem_args() { (cd /opt/ComfyUI && env "$@" python3 -c 'import sys, comfy.options; comfy.options.enable_args_parsing(); sys.argv = ["main.py"]
+from comfy.cli_args import args; print(args.disable_pinned_memory, args.disable_async_offload)'); }
+test "$(mem_args)" = "True True" || { echo "FAIL: pinned memory / async offload not off by default"; exit 1; }
+test "$(mem_args RC_COMFYUI_UPSTREAM_MEMORY=1)" = "False False" || { echo "FAIL: RC_COMFYUI_UPSTREAM_MEMORY=1 did not restore the defaults"; exit 1; }
+echo "memory defaults: pinned host memory and async offload off; RC_COMFYUI_UPSTREAM_MEMORY=1 restores them"
 
 CKPT=/opt/ComfyUI/models/checkpoints/v1-5-pruned-emaonly-fp16.safetensors
 for attempt in 1 2 3; do
@@ -25,6 +31,7 @@ for i in $(seq 1 120); do curl -sf http://127.0.0.1:8188/system_stats >/dev/null
 curl -sf http://127.0.0.1:8188/system_stats >/dev/null || { tail -40 /tmp/comfyui.log; echo "FAIL: ComfyUI did not start on 8188"; exit 1; }
 curl -sf http://127.0.0.1:8188/system_stats | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"][0]; print("comfyui-start: ComfyUI on 8188, device:", d["name"], d["type"])'
 ! grep -q "IMPORT FAILED" /tmp/comfyui.log || { grep -A3 "IMPORT FAILED" /tmp/comfyui.log; echo "FAIL: a node failed to import"; exit 1; }
+! grep -qE "Enabled pinned memory|Using async weight offloading" /tmp/comfyui.log || { grep -E "pinned memory|async weight" /tmp/comfyui.log; echo "FAIL: ComfyUI started with pinned memory or async offload"; exit 1; }
 python3 - <<'PY'
 import json, time, urllib.request
 g = {

@@ -8,8 +8,11 @@ ARG PIP_INDEX_URL
 ARG COMFYUI_COMMIT=989d93d0d968e704c589ce0146bb18c77f6b50cc
 ENV COMFY_PORT=8188
 
-COPY requirements.txt fetch_src.py README.md comfyui-start /tmp/rc/
+COPY requirements.txt fetch_src.py README.md comfyui-start rc_memory_defaults.py /tmp/rc/
+# Pinned host memory and async weight offload are off by default (rc_memory_defaults.py says why); this is set in
+# ComfyUI's argument parser, so it holds for `comfyui-start`, `python3 main.py` and notebooks alike.
 RUN python3 /tmp/rc/fetch_src.py tar comfyanonymous/ComfyUI ${COMFYUI_COMMIT} /opt/ComfyUI \
+ && python3 /tmp/rc/rc_memory_defaults.py /opt/ComfyUI/comfy/cli_args.py \
  && pip install --no-cache-dir --no-deps -r /tmp/rc/requirements.txt \
  && install -m 755 /tmp/rc/comfyui-start /usr/local/bin/comfyui-start \
  && install -D -m 644 /tmp/rc/README.md /opt/comfyui/README.md \
