@@ -11,8 +11,11 @@ ARG COMFYUI_COMMIT=989d93d0d968e704c589ce0146bb18c77f6b50cc
 # The course notebook and scripts/start_comfyui_cloud.sh look for ComfyUI here.
 ENV COMFY_DIR=/opt/ComfyUI
 
-COPY requirements.txt fetch.py models.txt README.md /tmp/rc/
+COPY requirements.txt fetch.py models.txt README.md rc_memory_defaults.py /tmp/rc/
+# ComfyUI memory defaults shared with images/comfyui (rc_memory_defaults.py says why), set in ComfyUI's argument
+# parser so they hold for every start path (the course notebook, comfyui-start, python3 main.py).
 RUN python3 /tmp/rc/fetch.py src comfyanonymous/ComfyUI ${COMFYUI_COMMIT} /opt/ComfyUI \
+ && python3 /tmp/rc/rc_memory_defaults.py /opt/ComfyUI/comfy/cli_args.py \
  && pip install --no-cache-dir --no-deps -r /tmp/rc/requirements.txt \
  && install -D -m 644 /tmp/rc/README.md /opt/dream-circuit-lap/README.md \
  && rm -rf /root/.cache
