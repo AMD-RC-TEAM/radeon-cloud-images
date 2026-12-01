@@ -1,0 +1,11 @@
+# The Qwen Image 2.1 files: the platform's read-only mount when there is one, else the user's workspace (fetch_models.sh).
+dream_circuit_lap_mount:
+  base_path: /models/dream-circuit-lap
+  diffusion_models: diffusion_models
+  text_encoders: text_encoders
+  vae: vae
+dream_circuit_lap:
+  base_path: /workspace/dream-circuit-lap/models/qwen-image-2.1
+  diffusion_models: diffusion_models
+  text_encoders: text_encoders
+  vae: vae
