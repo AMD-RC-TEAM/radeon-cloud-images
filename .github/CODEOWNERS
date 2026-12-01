@@ -1,4 +1,4 @@
 # Merging to main needs one code-owner approval plus green pr-check CI (validate + smoke).
-*                 @vivienfanghuagood @M4jupitercannon
-/tools/           @vivienfanghuagood @M4jupitercannon
-/.github/         @vivienfanghuagood @M4jupitercannon
+*                 @vivienfanghuagood @M4jupitercannon @01xjw
+/tools/           @vivienfanghuagood @M4jupitercannon @01xjw
+/.github/         @vivienfanghuagood @M4jupitercannon @01xjw
