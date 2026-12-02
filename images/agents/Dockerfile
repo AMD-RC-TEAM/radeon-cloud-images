@@ -37,7 +37,7 @@ ARG STRATA_BUNDLE_VERSION=v3.6
 ARG STRATA_BUNDLE_SHA256=92e7fc9fee5a4c17b4bbc008d90de6341713d0d980e24e2f222c38d05a39911e
 COPY --from=rc-artifacts/strata-bundle@sha256:3c50a25796a2b203bd7f9d9cc8ce899cfc90b9b4342c9129f716673edaf87233 /bundle/context.tgz /tmp/strata/context.tgz
 COPY add_strata.sh /tmp/rc/add_strata.sh
-RUN sh /tmp/rc/add_strata.sh && rm -rf /tmp/rc
+RUN PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_strata.sh && rm -rf /tmp/rc
 #    Qwen3.8-Flash-Next's small model files that are in neither the bundle nor the GGUF (owner decision 12-02: production's
 #    own files, equal to production's SHA256SUMS of 11-29), one sha-pinned Harbor build input: expert-profile.bin (which
 #    experts start resident; 48 layers x 512 experts, all 24,576 ranked; in no git tree), draft-vocab.bin and
@@ -60,12 +60,14 @@ RUN python3 /tmp/rc/fetch.py src ggml-org/llama.cpp ${LLAMA_CPP_COMMIT} /tmp/rc/
     STRATA_GGUF_PY=/opt/strata/gguf-py PYTHONPATH=/opt/strata/gguf-py /opt/strata/venv/bin/python -c \
       'import gguf; assert gguf.GGMLQuantizationType(42).name == "Q2_0"; print("gguf-py", gguf.__file__)'
 
+# pip: PIP_DEFAULT_TIMEOUT/PIP_RETRIES on each pip step, for this build only (not ENV): the PyPI mirror stalled for more than
+#    pip's 15 s on 12-02 (CI: ReadTimeoutError from mirrors.aliyun.com).
 # 3. vLLM 0.33.0 in its own venv /opt/vllm (add_vllm.sh): vLLM's ROCm 7.2 wheels (vllm-wheels.txt, sha256-checked) and
 #    its pinned PyPI dependencies (requirements-vllm.txt), all --no-deps; the RDNA3 attention default of images/vllm.
 #    Set VLLM_WHEELS_MIRROR to a copy of the wheel folder if wheels.vllm.ai is slow or unreachable from the build cluster.
 ARG VLLM_WHEELS_MIRROR=
 COPY add_packages.sh add_vllm.sh fetch.py vllm-wheels.txt requirements-vllm.txt rc_vllm_defaults.py rc_vllm_defaults.pth /tmp/rc/
-RUN sh /tmp/rc/add_vllm.sh && rm -rf /tmp/rc
+RUN PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_vllm.sh && rm -rf /tmp/rc
 
 # 4. The harnesses and the supervisor (add_agents.sh). Versions as Radeon-Cloud-Agents deploy/direct/render.py VERSIONS.
 #    The supervisor artifact is built in Radeon-Cloud-Agents (deploy/artifact/build.py: src/radeon_agents, web/ and the
@@ -83,7 +85,7 @@ ARG NPM_REGISTRY=https://registry.npmmirror.com
 ARG SUPERVISOR_SHA256=deced9c1b30424b7b4d9ac348bc98feb6d1b010b911de7c520944d60c514ffd0
 COPY --from=rc-artifacts/agents-supervisor@sha256:db041887f1dc79cb6553d57012cac43e63567c0f4662671a6ef1b7d79bb1f28c /artifact/supervisor.tar /tmp/rc/supervisor.tar
 COPY add_agents.sh fetch.py npm-agents.package.json npm-agents.package-lock.json npm-dsh.package.json npm-dsh.package-lock.json /tmp/rc/
-RUN sh /tmp/rc/add_agents.sh && rm -rf /tmp/rc
+RUN PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_agents.sh && rm -rf /tmp/rc
 
 # Runtime settings. No LD_LIBRARY_PATH: both engines load ROCm 7.2.1 from /opt/rocm through the system loader.
 # AGENTS_SSH_PORT: the supervisor's sshd listens on 2222; the Agents side maps its Service port 22 to it.
