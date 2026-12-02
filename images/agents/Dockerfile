@@ -17,7 +17,9 @@ FROM docker.io/rocm/dev-ubuntu-24.04:7.2.1-complete@sha256:3db551c4e1229aac1857a
 # 18 MB/s (Ubuntu) and 92-104 MB/s (PyPI) where mirrors.aliyun.com gave 0.1 MB/s for both, which made one build take
 # hours (CI 12-02: 118 MB of .debs in 19 min, a pip read timeout). Neither is kept in the image.
 ARG APT_MIRROR=mirrors.huaweicloud.com
-# The build passes PIP_INDEX_URL (tools/release.py, today Aliyun); this image's pip steps use AGENTS_PIP_INDEX_URL.
+# The build passes PIP_INDEX_URL (tools/release.py, today Aliyun); this image's pip steps use AGENTS_PIP_INDEX_URL,
+# measured above. Set it empty to use the build's own index instead; the steps below never leave pip without an index,
+# because pypi.org is not reachable from the build cluster.
 ARG PIP_INDEX_URL
 ARG AGENTS_PIP_INDEX_URL=https://repo.huaweicloud.com/repository/pypi/simple/
 
@@ -41,7 +43,7 @@ ARG STRATA_BUNDLE_VERSION=v3.6
 ARG STRATA_BUNDLE_SHA256=92e7fc9fee5a4c17b4bbc008d90de6341713d0d980e24e2f222c38d05a39911e
 COPY --from=rc-artifacts/strata-bundle@sha256:3c50a25796a2b203bd7f9d9cc8ce899cfc90b9b4342c9129f716673edaf87233 /bundle/context.tgz /tmp/strata/context.tgz
 COPY add_strata.sh /tmp/rc/add_strata.sh
-RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_strata.sh && rm -rf /tmp/rc
+RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL:-$PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_strata.sh && rm -rf /tmp/rc
 #    Qwen3.8-Flash-Next's small model files that are in neither the bundle nor the GGUF (owner decision 12-02: production's
 #    own files, equal to production's SHA256SUMS of 11-29), one sha-pinned Harbor build input: expert-profile.bin (which
 #    experts start resident; 48 layers x 512 experts, all 24,576 ranked; in no git tree), draft-vocab.bin and
@@ -71,6 +73,7 @@ RUN echo "${GGUF_PY_SHA256}  /tmp/rc/gguf-py.tar" | sha256sum -c - && \
     mkdir -p /opt/strata/gguf-py && tar -xf /tmp/rc/gguf-py.tar -C /opt/strata/gguf-py --no-same-owner && \
     (cd /opt/strata/gguf-py && sha256sum -c /tmp/rc/gguf-py.txt) && \
     test "$(find /opt/strata/gguf-py -type f | wc -l)" = "$(wc -l < /tmp/rc/gguf-py.txt)" && rm -rf /tmp/rc && \
+    printf '%s\n' "${LLAMA_CPP_COMMIT}" > /opt/strata/gguf-py.commit && \
     STRATA_GGUF_PY=/opt/strata/gguf-py PYTHONPATH=/opt/strata/gguf-py /opt/strata/venv/bin/python -c \
       'import gguf; assert gguf.GGMLQuantizationType(42).name == "Q2_0"; print("gguf-py", gguf.__file__)'
 
@@ -78,10 +81,12 @@ RUN echo "${GGUF_PY_SHA256}  /tmp/rc/gguf-py.tar" | sha256sum -c - && \
 #    pip's 15 s on 12-02 (CI: ReadTimeoutError from mirrors.aliyun.com).
 # 3. vLLM 0.33.0 in its own venv /opt/vllm (add_vllm.sh): vLLM's ROCm 7.2 wheels (vllm-wheels.txt, sha256-checked) and
 #    its pinned PyPI dependencies (requirements-vllm.txt), all --no-deps; the RDNA3 attention default of images/vllm.
+#    rc_vllm_defaults.py/.pth are byte-identical copies of that image's (its docstring names the copies). Keep them
+#    identical: a change to the attention default there belongs here too, and `diff` is the check.
 #    Set VLLM_WHEELS_MIRROR to a copy of the wheel folder if wheels.vllm.ai is slow or unreachable from the build cluster.
 ARG VLLM_WHEELS_MIRROR=
 COPY add_packages.sh add_vllm.sh fetch.py vllm-wheels.txt requirements-vllm.txt rc_vllm_defaults.py rc_vllm_defaults.pth /tmp/rc/
-RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_vllm.sh && rm -rf /tmp/rc
+RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL:-$PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_vllm.sh && rm -rf /tmp/rc
 
 # 4. The harnesses and the supervisor (add_agents.sh). Versions as Radeon-Cloud-Agents deploy/direct/render.py VERSIONS.
 #    The supervisor artifact is built in Radeon-Cloud-Agents (deploy/artifact/build.py: src/radeon_agents, web/ and the
@@ -99,11 +104,15 @@ ARG NPM_REGISTRY=https://registry.npmmirror.com
 ARG SUPERVISOR_SHA256=deced9c1b30424b7b4d9ac348bc98feb6d1b010b911de7c520944d60c514ffd0
 COPY --from=rc-artifacts/agents-supervisor@sha256:db041887f1dc79cb6553d57012cac43e63567c0f4662671a6ef1b7d79bb1f28c /artifact/supervisor.tar /tmp/rc/supervisor.tar
 COPY add_agents.sh fetch.py npm-agents.package.json npm-agents.package-lock.json npm-dsh.package.json npm-dsh.package-lock.json /tmp/rc/
-RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_agents.sh && rm -rf /tmp/rc
+RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL:-$PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_agents.sh && rm -rf /tmp/rc
 
 # Runtime settings. No LD_LIBRARY_PATH: both engines load ROCm 7.2.1 from /opt/rocm through the system loader.
 # AGENTS_SSH_PORT: the supervisor's sshd listens on 2222; the Agents side maps its Service port 22 to it.
-# B0_*: where the supervisor and /opt/b0/current/run.sh find Strata's server and its Python.
+# B0_APP/B0_PY: where the supervisor and /opt/b0/current/run.sh find Strata's server and its Python. The per-launch
+# settings are not ENV here: the supervisor passes B0_MODEL, B0_HOST=127.0.0.1, B0_PORT and B0_LOG itself
+# (Radeon-Cloud-Agents supervisor/model.py strata_launch). No STRATA_ALLOWED_HOSTS either, unlike images/strata-qwen38,
+# which needs it because jupyter-server-proxy forwards the instance's public Host: here the only client is the
+# supervisor's own loopback request, so the Host is the loopback literal the server already accepts (s-041, 12-02).
 ENV PATH=/opt/agents/bin:${PATH} \
     AGENTS_SSH_PORT=2222 \
     B0_APP=/opt/strata/control B0_PY=/opt/strata/venv/bin/python STRATA_GGUF_PY=/opt/strata/gguf-py \
