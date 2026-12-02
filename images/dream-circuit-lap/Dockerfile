@@ -37,13 +37,16 @@ RUN install -D -m 755 /tmp/rc/fetch_models.sh /opt/dream-circuit-lap/fetch_model
 
 # The course's historical clips (media/manifest.json, about 72 MB) and Noto Sans SC. The course's fetch_media.py copies
 # them from DREAM_CIRCUIT_MEDIA_CACHE when they match its manifest, and falls back to them when a download fails.
+# GITHUB_MIRROR serves the release assets (the clips); the fonts are /raw/ files, which it and github.com reset on 12-02
+# (CI), so GITHUB_PROXY (a third-party proxy, URL prefix) is tried after it, then github.com. Empty: skipped.
 ARG COURSE_COMMIT=1bfaff212a3243328bca2522d0e2f13ebb40817a
+ARG GITHUB_PROXY=https://gh-proxy.com/
 RUN python3 /tmp/rc/fetch.py src wangxunx/dream-circuit-lap ${COURSE_COMMIT} /tmp/rc/course \
  && python3 -c 'import json; m = json.load(open("/tmp/rc/course/media/manifest.json")); \
 [print(f["sha256"], "media/" + n, m["base_url"] + "/" + n) for n, f in m["files"].items()]; \
 [print(f["sha256"], "fonts/" + n, f["url"]) for n, f in m["fonts"].items()]' > /tmp/rc/media.txt \
  && while read -r sha path url; do \
-      python3 /tmp/rc/fetch.py file "$sha" "/opt/dream-circuit-lap/$path" "$url" || exit 1; \
+      python3 /tmp/rc/fetch.py file "$sha" "/opt/dream-circuit-lap/$path" ${GITHUB_PROXY:+"${GITHUB_PROXY}${url}"} "$url" || exit 1; \
     done < /tmp/rc/media.txt \
  && cp /tmp/rc/course/media/manifest.json /opt/dream-circuit-lap/manifest.json \
  && rm -rf /tmp/rc/course /tmp/rc/media.txt

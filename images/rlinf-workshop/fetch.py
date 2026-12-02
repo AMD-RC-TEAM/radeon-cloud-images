@@ -5,7 +5,9 @@
 
 GITHUB_MIRROR (a build ARG; empty or unset: github.com only) is the team's github.com proxy, which serves github.com's
 paths: a source tarball comes from <mirror>/<owner/repo>/archive/<commit>.tar.gz first, then codeload.github.com, and
-every https://github.com/ URL given to `file` is tried on the mirror first, then as given.
+`file` tries every https://github.com/ URL it is given on the mirror before any of the given URLs, which then follow in
+order. On 12-02 the mirror served release assets but reset /raw/ files (as github.com did), so a Dockerfile may still
+give a third-party proxy's URL for those.
 
 Files are written to disk (the RoboTwin assets are several GB each) and verified before they are kept. Files of
 64 MB or more are fetched as 32 MB byte ranges over 8 parallel connections when the server supports ranges (Hugging
@@ -125,8 +127,8 @@ if kind == "src":
     print(f"{repo}@{commit[:12]} -> {dest}")
 elif kind == "file":
     digest, out = sys.argv[2], sys.argv[3]
-    urls = [u for url in sys.argv[4:] for u in
-            ([MIRROR + url[len("https://github.com"):]] if MIRROR and url.startswith("https://github.com/") else []) + [url]]
+    given = sys.argv[4:]
+    urls = [MIRROR + u[len("https://github.com"):] for u in given if MIRROR and u.startswith("https://github.com/")] + given
     for url in urls:
         attempts = max(2, 6 // len(urls))
         size = ranged_size(url)
