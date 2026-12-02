@@ -19,8 +19,12 @@ ARG PIP_INDEX_URL
 
 # 1. System packages from the Ubuntu archive only (add_packages.sh) and the SSH server (add_openssh.sh).
 #    python3-dev: Triton compiles its small launcher with Python.h.
+#    libdw1t64: libdw.so.1, which torch, vLLM, aiter and flash-attn link. It comes from elfutils with libelf1t64, which
+#    strata loads, and the archive no longer has the base's build (0.190-1.1ubuntu0.1), so installing it moves libelf to
+#    the archive's current 0.190 build. Done here, before strata records the libraries it loads, so the check that the
+#    vLLM layer changes none of them stays exact (CI 12-02: in the vLLM step it tripped that check).
 COPY add_packages.sh add_openssh.sh /tmp/rc/
-RUN sh /tmp/rc/add_packages.sh python3-venv python3-dev git ripgrep xz-utils ca-certificates curl && \
+RUN sh /tmp/rc/add_packages.sh python3-venv python3-dev git ripgrep xz-utils ca-certificates curl libdw1t64 && \
     sh /tmp/rc/add_openssh.sh && \
     rm -rf /tmp/rc
 
