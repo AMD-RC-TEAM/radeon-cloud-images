@@ -79,6 +79,10 @@ a = torch.randn(1024, 1024, device="cuda", dtype=torch.float16); b = torch.randn
 err = ((a @ b).float().cpu() - a.float().cpu() @ b.float().cpu()).abs().max().item()
 assert err < 0.5, f"GEMM error {err}"
 print(f"vllm {vllm.__version__}, torch {torch.__version__} (HIP {torch.version.hip}) on {arch}; fp16 GEMM max error {err:.3f}")
+maps = [l.split()[-1] for l in open("/proc/self/maps") if "/" in l]
+rocm = sorted({m for m in maps if any(n in m for n in ("libamdhip64", "libhsa-runtime64", "libamd_comgr", "librocblas", "libhipblas"))})
+assert rocm and all(m.startswith("/opt/rocm") or "/opt/vllm/" in m for m in rocm), f"ROCm libraries loaded from elsewhere: {rocm}"
+print("torch on the GPU loads ROCm from:", ", ".join(sorted({m.rsplit("/", 1)[0] for m in rocm})))
 import vllm.platforms.rocm as r
 assert getattr(r.RocmPlatform, "_rc_rdna3_defaults", False), "rc_vllm_defaults did not load"
 print("rc_vllm_defaults: loaded")

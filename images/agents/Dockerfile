@@ -13,9 +13,13 @@
 # ROCm 7.2 wheels, and the build checks that it leaves Strata's libraries untouched (add_vllm.sh).
 FROM docker.io/rocm/dev-ubuntu-24.04:7.2.1-complete@sha256:3db551c4e1229aac1857ac44fcb6141bb749f41348eb572452f11279153c13c3
 
-ARG APT_MIRROR=mirrors.aliyun.com
-# The build sets this to a PyPI mirror reachable from the build cluster; it is not kept in the image.
+# Mirrors, measured from the build namespace on 12-02 (two rounds, a 7.4 MB .deb and a 16.5 MB wheel): Huawei Cloud gave
+# 18 MB/s (Ubuntu) and 92-104 MB/s (PyPI) where mirrors.aliyun.com gave 0.1 MB/s for both, which made one build take
+# hours (CI 12-02: 118 MB of .debs in 19 min, a pip read timeout). Neither is kept in the image.
+ARG APT_MIRROR=mirrors.huaweicloud.com
+# The build passes PIP_INDEX_URL (tools/release.py, today Aliyun); this image's pip steps use AGENTS_PIP_INDEX_URL.
 ARG PIP_INDEX_URL
+ARG AGENTS_PIP_INDEX_URL=https://repo.huaweicloud.com/repository/pypi/simple/
 
 # 1. System packages from the Ubuntu archive only (add_packages.sh) and the SSH server (add_openssh.sh).
 #    python3-dev: Triton compiles its small launcher with Python.h.
@@ -37,7 +41,7 @@ ARG STRATA_BUNDLE_VERSION=v3.6
 ARG STRATA_BUNDLE_SHA256=92e7fc9fee5a4c17b4bbc008d90de6341713d0d980e24e2f222c38d05a39911e
 COPY --from=rc-artifacts/strata-bundle@sha256:3c50a25796a2b203bd7f9d9cc8ce899cfc90b9b4342c9129f716673edaf87233 /bundle/context.tgz /tmp/strata/context.tgz
 COPY add_strata.sh /tmp/rc/add_strata.sh
-RUN PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_strata.sh && rm -rf /tmp/rc
+RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_strata.sh && rm -rf /tmp/rc
 #    Qwen3.8-Flash-Next's small model files that are in neither the bundle nor the GGUF (owner decision 12-02: production's
 #    own files, equal to production's SHA256SUMS of 11-29), one sha-pinned Harbor build input: expert-profile.bin (which
 #    experts start resident; 48 layers x 512 experts, all 24,576 ranked; in no git tree), draft-vocab.bin and
@@ -53,10 +57,17 @@ RUN cd /opt/strata/models/qwen38-flash-next && sha256sum -c SHA256SUMS && printf
 #    llama.cpp's gguf-py at the commit the bundle's setup.py pins (LLAMA_CPP_COMMIT): the prepare step's tools (iq_pack.py,
 #    mtp_pack.py, mtp_rt.py) read GGUF with it, and only this gguf-py knows Q2_0 (type 42). Pure Python; its packages
 #    (numpy, PyYAML, requests, tqdm) are in Strata's venv. The tools find it through STRATA_GGUF_PY (below).
+#    The package's 11 Python files one by one (not the empty py.typed: jsDelivr refuses empty files), each checked against gguf-py.txt (sha256 at that commit), from jsDelivr's copy of
+#    the GitHub tree first: GitHub itself gives the build cluster 0.1 MB/s (12-02), and the whole llama.cpp tarball took
+#    8.5 minutes for 0.8 MB of it.
 ARG LLAMA_CPP_COMMIT=3cf03257f219afbe7334045ff7c6a06ac68c627d
-COPY fetch.py /tmp/rc/fetch.py
-RUN python3 /tmp/rc/fetch.py src ggml-org/llama.cpp ${LLAMA_CPP_COMMIT} /tmp/rc/llama.cpp && \
-    cp -r /tmp/rc/llama.cpp/gguf-py /opt/strata/gguf-py && rm -rf /tmp/rc && \
+COPY fetch.py gguf-py.txt /tmp/rc/
+RUN while read -r sha path; do \
+      mkdir -p "$(dirname "/opt/strata/gguf-py/$path")" && \
+      python3 /tmp/rc/fetch.py file "$sha" "/opt/strata/gguf-py/$path" \
+        "https://cdn.jsdelivr.net/gh/ggml-org/llama.cpp@${LLAMA_CPP_COMMIT}/gguf-py/$path" \
+        "https://raw.githubusercontent.com/ggml-org/llama.cpp/${LLAMA_CPP_COMMIT}/gguf-py/$path" || exit 1; \
+    done < /tmp/rc/gguf-py.txt && rm -rf /tmp/rc && \
     STRATA_GGUF_PY=/opt/strata/gguf-py PYTHONPATH=/opt/strata/gguf-py /opt/strata/venv/bin/python -c \
       'import gguf; assert gguf.GGMLQuantizationType(42).name == "Q2_0"; print("gguf-py", gguf.__file__)'
 
@@ -67,7 +78,7 @@ RUN python3 /tmp/rc/fetch.py src ggml-org/llama.cpp ${LLAMA_CPP_COMMIT} /tmp/rc/
 #    Set VLLM_WHEELS_MIRROR to a copy of the wheel folder if wheels.vllm.ai is slow or unreachable from the build cluster.
 ARG VLLM_WHEELS_MIRROR=
 COPY add_packages.sh add_vllm.sh fetch.py vllm-wheels.txt requirements-vllm.txt rc_vllm_defaults.py rc_vllm_defaults.pth /tmp/rc/
-RUN PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_vllm.sh && rm -rf /tmp/rc
+RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_vllm.sh && rm -rf /tmp/rc
 
 # 4. The harnesses and the supervisor (add_agents.sh). Versions as Radeon-Cloud-Agents deploy/direct/render.py VERSIONS.
 #    The supervisor artifact is built in Radeon-Cloud-Agents (deploy/artifact/build.py: src/radeon_agents, web/ and the
@@ -85,7 +96,7 @@ ARG NPM_REGISTRY=https://registry.npmmirror.com
 ARG SUPERVISOR_SHA256=deced9c1b30424b7b4d9ac348bc98feb6d1b010b911de7c520944d60c514ffd0
 COPY --from=rc-artifacts/agents-supervisor@sha256:db041887f1dc79cb6553d57012cac43e63567c0f4662671a6ef1b7d79bb1f28c /artifact/supervisor.tar /tmp/rc/supervisor.tar
 COPY add_agents.sh fetch.py npm-agents.package.json npm-agents.package-lock.json npm-dsh.package.json npm-dsh.package-lock.json /tmp/rc/
-RUN PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_agents.sh && rm -rf /tmp/rc
+RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_agents.sh && rm -rf /tmp/rc
 
 # Runtime settings. No LD_LIBRARY_PATH: both engines load ROCm 7.2.1 from /opt/rocm through the system loader.
 # AGENTS_SSH_PORT: the supervisor's sshd listens on 2222; the Agents side maps its Service port 22 to it.

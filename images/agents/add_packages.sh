@@ -3,6 +3,7 @@
 # The base image also lists repo.radeon.com (ROCm and amdgpu, pinned at priority 600); this script never reads those
 # lists, so an install here cannot pull or upgrade a ROCm package (strata runs on exactly the base's ROCm 7.2.1).
 # APT_MIRROR (build arg): an Ubuntu mirror reachable from the build cluster.
+# --no-remove: an install that would remove a package fails instead (12-02: OpenMPI's dependencies removed rocm-dev).
 set -eu
 [ $# -gt 0 ] || { echo "usage: add_packages.sh <package>..." >&2; exit 2; }
 src=/etc/apt/sources.list
@@ -16,6 +17,6 @@ fi
 export DEBIAN_FRONTEND=noninteractive
 opts="-o Dir::Etc::sourcelist=$tmp -o Dir::Etc::sourceparts=-"
 apt-get $opts update
-apt-get $opts install -y --no-install-recommends "$@"
+apt-get $opts install -y --no-install-recommends --no-remove "$@"
 rm -rf /var/lib/apt/lists/* "$tmpd"
 echo "add_packages.sh: installed $*"
