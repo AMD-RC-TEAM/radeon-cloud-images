@@ -40,6 +40,15 @@ RUN sh /tmp/rc/add_strata.sh && rm -rf /tmp/rc
 COPY --from=rc-artifacts/strata-expert-profile@sha256:719b8e4f27eaa57d1365db09c06c1a3c8014a69bca5019ed4207e55ee22d11da /artifact/ /opt/strata/profiles/qwen38-flash-next/
 RUN cd /opt/strata/profiles/qwen38-flash-next && sha256sum -c SHA256SUMS && \
     echo "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf  expert-profile.bin" | sha256sum -c -
+#    llama.cpp's gguf-py at the commit the bundle's setup.py pins (LLAMA_CPP_COMMIT): the prepare step's tools (iq_pack.py,
+#    mtp_pack.py, mtp_rt.py) read GGUF with it, and only this gguf-py knows Q2_0 (type 42). Pure Python; its packages
+#    (numpy, PyYAML, requests, tqdm) are in Strata's venv. The tools find it through STRATA_GGUF_PY (below).
+ARG LLAMA_CPP_COMMIT=3cf03257f219afbe7334045ff7c6a06ac68c627d
+COPY fetch.py /tmp/rc/fetch.py
+RUN python3 /tmp/rc/fetch.py src ggml-org/llama.cpp ${LLAMA_CPP_COMMIT} /tmp/rc/llama.cpp && \
+    cp -r /tmp/rc/llama.cpp/gguf-py /opt/strata/gguf-py && rm -rf /tmp/rc && \
+    STRATA_GGUF_PY=/opt/strata/gguf-py PYTHONPATH=/opt/strata/gguf-py /opt/strata/venv/bin/python -c \
+      'import gguf; assert gguf.GGMLQuantizationType(42).name == "Q2_0"; print("gguf-py", gguf.__file__)'
 
 # 3. vLLM 0.33.0 in its own venv /opt/vllm (add_vllm.sh): vLLM's ROCm 7.2 wheels (vllm-wheels.txt, sha256-checked) and
 #    its pinned PyPI dependencies (requirements-vllm.txt), all --no-deps; the RDNA3 attention default of images/vllm.
@@ -71,7 +80,7 @@ RUN sh /tmp/rc/add_agents.sh && rm -rf /tmp/rc
 # B0_*: where the supervisor and /opt/b0/current/run.sh find Strata's server and its Python.
 ENV PATH=/opt/agents/bin:${PATH} \
     AGENTS_SSH_PORT=2222 \
-    B0_APP=/opt/strata/control B0_PY=/opt/strata/venv/bin/python \
+    B0_APP=/opt/strata/control B0_PY=/opt/strata/venv/bin/python STRATA_GGUF_PY=/opt/strata/gguf-py \
     HSA_DISABLE_COREDUMP_ON_EXCEPTION=1 \
     SHELL=/bin/bash
 EXPOSE 2222
