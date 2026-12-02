@@ -1,6 +1,7 @@
 # Release settings for this image (read by tools/release.py and tools/upstream_check.py).
 name: strata-qwen38
 rc_repo: rc/strata-qwen38
+registry_project: rc-private      # build/, rc/ and rc-artifacts/ (engine bundle) in a private Harbor project; see tools/release.py
 catalog_row: "Strata · Qwen3.8-Flash-Next"   # label only: test-site rows are hidden and created by hand, not synced
 smoke: strata-qwen38
 upstream:

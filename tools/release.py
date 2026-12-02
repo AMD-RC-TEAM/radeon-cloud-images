@@ -31,6 +31,19 @@ def require_registry():
 
 def registry_hosts():
     return [r.split("/")[0] for r in (PULL, PUSH) if r]
+
+
+# An image whose build inputs or result must not be pullable anonymously (e.g. strata-qwen38 and its engine bundle) sets
+# `registry_project: <private project>` in image.yaml: its build/, rc/ and rc-artifacts/ repositories then live in that
+# Harbor project on the same registry, and its smoke pod pulls with the CI credentials (the base-image mirror stays
+# in the default project: it is the public upstream). Without the key nothing changes.
+PROJECT_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,62}$")
+PULL_SECRET = "radeon-images-harbor"   # the CI docker config in BUILD_NS (Kaniko mounts the same secret)
+
+
+def in_project(base, project):
+    """'<host>/<default project>' -> '<host>/<project>' (base unchanged when project is None)."""
+    return f"{base.split('/')[0]}/{project}" if project else base
 BUILD_NS = "amd-oneclick-ci-runners"
 KANIKO_PATH = "/kaniko-project/executor@sha256:8a4f9af8ef55ef8bfaf4cfd7b15dc956609e14a4402efefd5fb2e49a0c06e2c8"  # v1.23.2
 PIP_INDEX = "https://mirrors.aliyun.com/pypi/simple/"   # pypi.org is not reachable from the cluster
@@ -91,6 +104,9 @@ def parse(image):
         m = re.match(r"^(\w+):\s*(.*?)\s*(?:#.*)?$", l)
         if m and m.group(2):
             cfg[m.group(1)] = m.group(2).strip("'\"")
+    project = cfg.pop("registry_project", None)
+    if project is not None and not PROJECT_RE.match(project):
+        raise SystemExit(f"{image}: registry_project must be a Harbor project name, got {project!r}")
     reg = frm["registry"]
     mirror_repo = frm["repo"] if reg == "docker.io" else f"{reg}/{frm['repo']}"
     harbor_ref = f"{PULL}/{mirror_repo}@{frm['digest']}"
@@ -98,7 +114,8 @@ def parse(image):
         raise SystemExit(f"{image}: the Dockerfile must not name our registry; write rc-artifacts/<name>@sha256:... for build artifacts")
     return {"dir": d, "registry": reg, "repo": frm["repo"], "tag": frm["tag"], "digest": frm["digest"],
             "from": frm["ref"], "mirror_repo": mirror_repo, "harbor_ref": harbor_ref,
-            "build_dockerfile": with_keep_env_step(ARTIFACT_RE.sub(lambda x: f"{x.group(1)}{PULL}/rc-artifacts/", df.replace(frm["ref"], harbor_ref, 1))), "build": True, **cfg}
+            "project": project,
+            "build_dockerfile": with_keep_env_step(ARTIFACT_RE.sub(lambda x: f"{x.group(1)}{in_project(PULL, project)}/rc-artifacts/", df.replace(frm["ref"], harbor_ref, 1))), "build": True, **cfg}
 
 
 def ensure_mirror(m):
@@ -200,7 +217,7 @@ def wait_for_smoke_capacity(limit_s=7200):
 def build(m):
     """Build the image with Kaniko, or reuse an earlier build of the same context. Returns (repo, digest)."""
     repo, tag = f"build/{m['name']}", context_tag(m)
-    done = harbor.artifact(repo, tag)
+    done = harbor.artifact(repo, tag, m["project"])
     if done:
         print(f"build: {repo}:{tag} already built ({done['digest'][:19]}), reusing it")
         return repo, done["digest"]
@@ -226,7 +243,7 @@ def build(m):
                "spec": {"restartPolicy": "Never", "automountServiceAccountToken": False,
                         "containers": [{"name": "kaniko", "image": PULL + KANIKO_PATH, "args": [
                             "--context=tar:///context/context.tar.gz", "--dockerfile=Dockerfile",
-                            f"--destination={PUSH}/{repo}:{tag}", "--digest-file=/dev/termination-log",
+                            f"--destination={in_project(PUSH, m['project'])}/{repo}:{tag}", "--digest-file=/dev/termination-log",
                             f"--build-arg=PIP_INDEX_URL={PIP_INDEX}",
                             "--insecure", "--insecure-pull", "--skip-tls-verify", "--skip-tls-verify-pull",
                             "--snapshot-mode=redo", "--use-new-run", "--compressed-caching=false",
@@ -266,7 +283,7 @@ def build(m):
     finally:
         sh("kubectl", "-n", BUILD_NS, "delete", "job", name, "--wait=false", check=False)
         sh("kubectl", "-n", BUILD_NS, "delete", cm, check=False)
-    built = harbor.artifact(repo, tag)
+    built = harbor.artifact(repo, tag, m["project"])
     if not built:
         raise SystemExit(f"build reported success but {repo}:{tag} is not in Harbor")
     print(f"build: {repo}:{tag} = {built['digest']}")
@@ -297,6 +314,8 @@ def _smoke_in(ns, m, candidate):
                "metadata": {"labels": job_labels("smoke")}, "spec": {
                "restartPolicy": "Never", "automountServiceAccountToken": False,
                "nodeSelector": {"amd-oneclick.io/workload-ci": "enabled"},
+               # an image in a private project is pulled with the CI credentials (the default project is public)
+               **({"imagePullSecrets": [{"name": PULL_SECRET}]} if m.get("project") else {}),
                "containers": [{"name": "smoke", "image": candidate, "command": ["/bin/bash", "-c", VERSIONS_AFTER_SMOKE],
                                "env": [{"name": "SMOKE_MODEL_DIR", "value": "/models/Qwen2.5-0.5B-Instruct"},
                                        {"name": "HF_ENDPOINT", "value": HF_ENDPOINT},
@@ -415,12 +434,12 @@ def probe(ref, name="probe"):
 
 
 def promote(m, src_repo, digest):
-    rc = m["rc_repo"]
-    harbor.copy(rc, src_repo, digest)
-    cur = harbor.artifact(rc, "rc-current")
+    rc, project = m["rc_repo"], m["project"]
+    harbor.copy(rc, src_repo, digest, project)
+    cur = harbor.artifact(rc, "rc-current", project)
     if cur and cur["digest"] != digest:
-        harbor.tag(rc, cur["digest"], "rc-prev")
-    harbor.tag(rc, digest, "rc-current")
+        harbor.tag(rc, cur["digest"], "rc-prev", project)
+    harbor.tag(rc, digest, "rc-current", project)
     print(f"harbor: {rc}:rc-current -> {digest}" + (f" (rc-prev {cur['digest'][:19]})" if cur and cur['digest'] != digest else ""))
 
 
@@ -457,9 +476,11 @@ def main():
         if m["build"]:
             print(f"build context {context_tag(m)}: {', '.join(f for f, _ in context_files(m))}")
         return
+    if m["project"] and not m["build"]:
+        raise SystemExit(f"{a.image}: registry_project needs a build (a plain mirror of a public upstream stays public)")
     ensure_mirror(m)   # the upstream image, or the base image of a build
     src_repo, digest = build(m) if m["build"] else (m["mirror_repo"], m["digest"])
-    candidate = f"{PULL}/{src_repo}@{digest}"
+    candidate = f"{in_project(PULL, m['project'])}/{src_repo}@{digest}"
     if not a.skip_smoke:
         smoke(m, candidate)
     if a.smoke_only:

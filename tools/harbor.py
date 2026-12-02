@@ -32,28 +32,31 @@ def call(method, path, body=None):
         return e.code, e.read()[:300]
 
 
-def _repo(name):
-    return f"/api/v2.0/projects/{PROJECT}/repositories/" + urllib.parse.quote(urllib.parse.quote(name, safe=""), safe="")
+# Every call takes an optional Harbor project; None means PROJECT (the default project of all images). An image can
+# keep its build, release and artifact repositories in another project (image.yaml registry_project, see release.py).
+def _repo(name, project=None):
+    return f"/api/v2.0/projects/{project or PROJECT}/repositories/" + urllib.parse.quote(urllib.parse.quote(name, safe=""), safe="")
 
 
-def artifact(repo, ref):
-    st, body = call("GET", _repo(repo) + "/artifacts/" + urllib.parse.quote(ref, safe=":"))
+def artifact(repo, ref, project=None):
+    st, body = call("GET", _repo(repo, project) + "/artifacts/" + urllib.parse.quote(ref, safe=":"))
     return body if st == 200 else None
 
 
-def copy(dst_repo, src_repo, digest):
-    st, body = call("POST", _repo(dst_repo) + "/artifacts?from=" + urllib.parse.quote(f"{PROJECT}/{src_repo}@{digest}", safe=""))
+def copy(dst_repo, src_repo, digest, project=None):
+    """Copy src_repo@digest into dst_repo, both in `project`."""
+    st, body = call("POST", _repo(dst_repo, project) + "/artifacts?from=" + urllib.parse.quote(f"{project or PROJECT}/{src_repo}@{digest}", safe=""))
     if st not in (200, 201, 409):
         raise SystemExit(f"harbor copy {src_repo}@{digest} -> {dst_repo}: {st} {body}")
 
 
-def tag(repo, digest, name):
+def tag(repo, digest, name, project=None):
     """Point tag `name` at `digest` (deletes it from its old artifact first)."""
-    old = artifact(repo, name)
+    old = artifact(repo, name, project)
     if old and old.get("digest") == digest:
         return
     if old:
-        call("DELETE", _repo(repo) + f"/artifacts/{old['digest']}/tags/{urllib.parse.quote(name)}")
-    st, body = call("POST", _repo(repo) + f"/artifacts/{digest}/tags", {"name": name})
+        call("DELETE", _repo(repo, project) + f"/artifacts/{old['digest']}/tags/{urllib.parse.quote(name)}")
+    st, body = call("POST", _repo(repo, project) + f"/artifacts/{digest}/tags", {"name": name})
     if st not in (200, 201):
         raise SystemExit(f"harbor tag {repo}:{name} -> {digest}: {st} {body}")
