@@ -57,14 +57,18 @@ RUN cd /opt/strata/models/qwen38-flash-next && sha256sum -c SHA256SUMS && printf
 #    llama.cpp's gguf-py at the commit the bundle's setup.py pins (LLAMA_CPP_COMMIT): the prepare step's tools (iq_pack.py,
 #    mtp_pack.py, mtp_rt.py) read GGUF with it, and only this gguf-py knows Q2_0 (type 42). Pure Python; its packages
 #    (numpy, PyYAML, requests, tqdm) are in Strata's venv. The tools find it through STRATA_GGUF_PY (below).
-#    The package's 11 Python files one by one (not the empty py.typed: jsDelivr refuses empty files), each checked against gguf-py.txt (sha256 at that commit), from jsDelivr's copy of
-#    the GitHub tree first: GitHub itself gives the build cluster 0.1 MB/s (12-02), and the whole llama.cpp tarball took
-#    8.5 minutes for 0.8 MB of it.
+#    The package's 11 Python files one by one (not the empty py.typed: jsDelivr refuses empty files), each checked against
+#    gguf-py.txt (sha256 at that commit). GitHub itself gives the build cluster 0.1 MB/s (12-02), and the whole llama.cpp
+#    tarball took 8.5 minutes for 0.8 MB of it; on 12-02 both jsDelivr and raw.githubusercontent.com reset the connection
+#    from build node wx-ms-w7900d-0156. So the team's github.com proxy (GITHUB_MIRROR) first, then those two. PyPI's
+#    gguf 0.19.0 has no Q2_0.
 ARG LLAMA_CPP_COMMIT=3cf03257f219afbe7334045ff7c6a06ac68c627d
+ARG GITHUB_MIRROR=https://gh-test.anruicloud.com
 COPY fetch.py gguf-py.txt /tmp/rc/
 RUN while read -r sha path; do \
       mkdir -p "$(dirname "/opt/strata/gguf-py/$path")" && \
       python3 /tmp/rc/fetch.py file "$sha" "/opt/strata/gguf-py/$path" \
+        ${GITHUB_MIRROR:+"${GITHUB_MIRROR}/ggml-org/llama.cpp/raw/${LLAMA_CPP_COMMIT}/gguf-py/$path"} \
         "https://cdn.jsdelivr.net/gh/ggml-org/llama.cpp@${LLAMA_CPP_COMMIT}/gguf-py/$path" \
         "https://raw.githubusercontent.com/ggml-org/llama.cpp/${LLAMA_CPP_COMMIT}/gguf-py/$path" || exit 1; \
     done < /tmp/rc/gguf-py.txt && rm -rf /tmp/rc && \
