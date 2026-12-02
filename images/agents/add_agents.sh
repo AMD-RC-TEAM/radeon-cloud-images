@@ -2,7 +2,7 @@
 # The Agents side of the image, in /opt/agents (the paths the supervisor and Radeon-Cloud-Agents' deploy/direct/render.py
 # already use):
 #   /opt/agents/node24       Node.js (sha256-checked); every harness runs on it
-#   /opt/agents/npm, /dsh    Claude Code, Codex, OpenCode and DeepSeek Harness at the pinned versions (npm installs)
+#   /opt/agents/npm, /dsh    Claude Code, Codex, OpenCode and DeepSeek Harness (npm ci from npm-agents.*, npm-dsh.* lockfiles)
 #   /opt/agents/bin          claude, codex, opencode, dsh, rg, and vllm / hf from /opt/vllm (the supervisor puts this
 #                            folder first on its children's PATH, so its default `vllm serve` / `hf download` find them)
 #   /opt/agents/app          the supervisor artifact (src/radeon_agents, web/, requirements.lock, release.json)
@@ -24,9 +24,27 @@ python3 $R/fetch.py file "$NODE_SHA256" "$R/$NODE" ${NODE_MIRROR:+"${NODE_MIRROR
     "https://nodejs.org/dist/v${NODE_VERSION}/$NODE"
 tar -xJf "$R/$NODE" --no-same-owner -C $T && mv "$T/node-v${NODE_VERSION}-linux-x64" $T/node24
 export PATH=$T/node24/bin:$PATH
-npm install --prefix $T/npm --registry "$NPM_REGISTRY" --no-audit --no-fund \
-    "@anthropic-ai/claude-code@${CLAUDE_VERSION}" "@openai/codex@${CODEX_VERSION}" "opencode-ai@${OPENCODE_VERSION}"
-npm install --prefix $T/dsh --registry "$NPM_REGISTRY" --no-audit --no-fund "@deepseek-ai/dsh@${DSH_VERSION}"
+# npm ci from the committed lockfiles (npm-agents.package*.json, npm-dsh.package*.json; flat files because
+# tools/release.py sends only the files of the image folder, not subfolders): every package at a fixed version and integrity hash,
+# resolved against the registry the build uses (registry.npmmirror.com). The pinned versions must match the build args.
+# Install scripts run: they only pick the platform binary out of an optional package from the same registry
+# (claude-code, opencode-ai, koffi), restore an executable bit (node-pty, dsh-subprocess-local) or check versions.
+python3 - "$R" <<'PY'
+import json, os, sys
+r = sys.argv[1]
+want = {"npm-agents": {"@anthropic-ai/claude-code": os.environ["CLAUDE_VERSION"], "@openai/codex": os.environ["CODEX_VERSION"],
+                       "opencode-ai": os.environ["OPENCODE_VERSION"]},
+        "npm-dsh": {"@deepseek-ai/dsh": os.environ["DSH_VERSION"]}}
+for folder, pins in want.items():
+    lock = json.load(open(os.path.join(r, folder + ".package-lock.json")))["packages"]
+    for name, version in pins.items():
+        assert lock["node_modules/" + name]["version"] == version, f"{folder}: {name} is not {version} in the lockfile"
+PY
+mkdir -p $T/npm $T/dsh
+cp $R/npm-agents.package.json $T/npm/package.json && cp $R/npm-agents.package-lock.json $T/npm/package-lock.json
+cp $R/npm-dsh.package.json $T/dsh/package.json && cp $R/npm-dsh.package-lock.json $T/dsh/package-lock.json
+(cd $T/npm && npm ci --no-audit --no-fund --registry "$NPM_REGISTRY")
+(cd $T/dsh && npm ci --no-audit --no-fund --registry "$NPM_REGISTRY")
 for a in claude codex opencode; do
     printf '#!/bin/sh\nPATH=/opt/agents/node24/bin:$PATH exec /opt/agents/npm/node_modules/.bin/%s "$@"\n' $a > $T/bin/$a
 done

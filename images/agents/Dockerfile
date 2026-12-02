@@ -1,8 +1,11 @@
 # Radeon Cloud Agents: the workspace image of one Agents release. It holds the supervisor (the one server in an agent's
 # pod), the four agent harnesses at fixed versions (Claude Code, Codex, OpenCode, DeepSeek Harness) and both model
 # servers: Strata (our RDNA3 engine) and vLLM. One image = one release (Radeon-Cloud-Agents docs/target-architecture.md,
-# section 5). Not a notebook image: Agents pods run this image's command (the supervisor), as UID 1000, all
-# capabilities dropped. No JupyterLab.
+# section 5). Not a notebook image: Agents pods run this image's command (the supervisor). No JupyterLab.
+# The default user is root, as in RCI's notebook images (owner decision 12-02, PR #79 review): Agents pods run as root
+# with allowPrivilegeEscalation false and every capability dropped except the few the pod adds for sshd and the tools
+# (today CHOWN, DAC_OVERRIDE, FOWNER, FSETID, SETGID, SETUID, KILL, NET_BIND_SERVICE, SYS_CHROOT; Radeon-Cloud-Agents
+# deploy/direct/render.py). So there is no USER line and no extra user.
 #
 # Owner decision (12-02): the base is Strata's own, the public ROCm 7.2.1 dev image on Ubuntu 24.04, exactly as in
 # images/strata-qwen38. The engine is built and measured against ROCm 7.2.1 and needs glibc 2.38, so it cannot run on
@@ -14,19 +17,11 @@ ARG APT_MIRROR=mirrors.aliyun.com
 # The build sets this to a PyPI mirror reachable from the build cluster; it is not kept in the image.
 ARG PIP_INDEX_URL
 
-# 1. System packages from the Ubuntu archive only (add_packages.sh), the SSH server (add_openssh.sh), and the user the
-#    pods run as: UID/GID 1000 `agent`, home /home/agent (writable), in the video and render groups. The base's
-#    `ubuntu` user holds UID 1000, so it is renamed. python3-dev: Triton compiles its small launcher with Python.h.
+# 1. System packages from the Ubuntu archive only (add_packages.sh) and the SSH server (add_openssh.sh).
+#    python3-dev: Triton compiles its small launcher with Python.h.
 COPY add_packages.sh add_openssh.sh /tmp/rc/
 RUN sh /tmp/rc/add_packages.sh python3-venv python3-dev git ripgrep xz-utils ca-certificates curl && \
     sh /tmp/rc/add_openssh.sh && \
-    if getent passwd 1000 >/dev/null; then \
-        old=$(getent passwd 1000 | cut -d: -f1); \
-        usermod -l agent -d /home/agent -m -s /bin/bash "$old" && groupmod -n agent "$(id -gn agent)"; \
-    else \
-        groupadd -g 1000 agent && useradd -u 1000 -g 1000 -m -d /home/agent -s /bin/bash agent; \
-    fi && \
-    usermod -aG video,render agent && test "$(id -u agent):$(id -g agent)" = "1000:1000" && \
     rm -rf /tmp/rc
 
 # 2. Strata first. The engine bundle (scripts + engine binaries) comes from a small sha-pinned image in our Harbor, not
@@ -62,11 +57,11 @@ ARG NODE_MIRROR=https://npmmirror.com/mirrors/node
 ARG NPM_REGISTRY=https://registry.npmmirror.com
 ARG SUPERVISOR_SHA256=3a29eb72868ff648dc05048fd0c4233924320cf4e37cc7285078ca7152a2730b
 COPY --from=rc-artifacts/agents-supervisor@sha256:d7c82765bef08d75098b8f29781d8d9e728c6ccc2a4b89812aa406670e32ebbf /artifact/supervisor.tar /tmp/rc/supervisor.tar
-COPY add_agents.sh fetch.py /tmp/rc/
+COPY add_agents.sh fetch.py npm-agents.package.json npm-agents.package-lock.json npm-dsh.package.json npm-dsh.package-lock.json /tmp/rc/
 RUN sh /tmp/rc/add_agents.sh && rm -rf /tmp/rc
 
 # Runtime settings. No LD_LIBRARY_PATH: both engines load ROCm 7.2.1 from /opt/rocm through the system loader.
-# AGENTS_SSH_PORT: the supervisor's sshd runs as UID 1000 without capabilities, so it cannot bind port 22.
+# AGENTS_SSH_PORT: the supervisor's sshd listens on 2222; the Agents side maps its Service port 22 to it.
 # B0_*: where the supervisor and /opt/b0/current/run.sh find Strata's server and its Python.
 ENV PATH=/opt/agents/bin:${PATH} \
     AGENTS_SSH_PORT=2222 \

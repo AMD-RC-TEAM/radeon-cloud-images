@@ -1,10 +1,10 @@
 #!/bin/sh
 # Install the Strata engine bundle (radeon-engine4's B0 serving bundle) from /tmp/strata/context.tgz, as
-# images/strata-qwen38/add_strata.sh does, for a non-root runtime (Agents pods run as UID 1000):
+# images/strata-qwen38/add_strata.sh does:
 #   engine server: /opt/strata/control with its own venv /opt/strata/venv (from the bundle's requirements.lock);
 #   serving scripts and binaries: /opt/b0/<version>, with /opt/b0/current pointing at it.
-# The bundle ships some directories and files as owner-only (bin/ is 0700), so everything is made readable and
-# every directory searchable for all users, and the entry points executable.
+# The bundle ships some directories and files as owner-only (bin/ is 0700): everything is made readable and every
+# directory searchable (as in the other images' /opt), owned by root, and the entry points executable.
 # Last, it records the libraries the engine resolves now, before anything for vLLM is installed:
 # /opt/b0/libs.before has one line per library, "<soname> <resolved path> <sha256 of the file>". add_vllm.sh and the
 # smoke compare against it, so a later layer cannot change what strata loads without failing the build.
@@ -21,7 +21,7 @@ ln -sfn "/opt/b0/${STRATA_BUNDLE_VERSION}" /opt/b0/current
 cp ctx/requirements.lock /opt/strata/requirements.lock
 python3 -m venv /opt/strata/venv
 /opt/strata/venv/bin/pip install --no-cache-dir -r /opt/strata/requirements.lock
-/opt/strata/venv/bin/python -m compileall -q /opt/strata/control || true   # first start as UID 1000 cannot write .pyc
+/opt/strata/venv/bin/python -m compileall -q /opt/strata/control || true   # compiled once here, not at every start
 chown -R root:root /opt/strata /opt/b0
 chmod -R a+rX /opt/strata /opt/b0
 chmod 0755 /opt/b0/current/run.sh /opt/b0/current/b0_serve.py /opt/b0/current/render.py /opt/b0/current/bin/strata \

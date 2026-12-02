@@ -10,7 +10,7 @@ Why: on vLLM 0.33.0 / gfx1100, Qwen3-8B time-to-first-token at 32k context was T
 ROCM_SEGMENTED_ATTN 13.0 s, and accuracy on a 35B model was unchanged (McNemar p=0.63).
 
 An explicit `--attention-backend` always wins. Set RC_VLLM_DEFAULTS=0 to disable this module entirely.
-This file is identical in images/vllm and images/vllm-latest; images/agents carries a copy (same vLLM 0.33.0, own venv).
+This file is identical in images/vllm and images/vllm-latest.
 """
 import importlib.abc
 import importlib.machinery
