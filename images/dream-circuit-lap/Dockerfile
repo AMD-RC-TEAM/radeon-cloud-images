@@ -7,6 +7,9 @@ FROM docker.io/rocm/pytorch:rocm7.14.1_ubuntu24.04_py3.12_pytorch_release_2.12.0
 
 # The build sets this to a PyPI mirror reachable from the build cluster; it is not kept in the image.
 ARG PIP_INDEX_URL
+# The team's github.com proxy, serving github.com's paths: GitHub source tarballs and downloads try it first, then
+# GitHub itself, which gave the build cluster about 0.1 MB/s on 12-02. Empty: GitHub only.
+ARG GITHUB_MIRROR=https://gh-test.anruicloud.com
 ARG COMFYUI_COMMIT=989d93d0d968e704c589ce0146bb18c77f6b50cc
 # The course notebook and scripts/start_comfyui_cloud.sh look for ComfyUI here.
 ENV COMFY_DIR=/opt/ComfyUI
@@ -34,15 +37,13 @@ RUN install -D -m 755 /tmp/rc/fetch_models.sh /opt/dream-circuit-lap/fetch_model
 
 # The course's historical clips (media/manifest.json, about 72 MB) and Noto Sans SC. The course's fetch_media.py copies
 # them from DREAM_CIRCUIT_MEDIA_CACHE when they match its manifest, and falls back to them when a download fails.
-# GitHub release assets time out from the build cluster, so they go through GITHUB_PROXY first (empty: github.com only).
 ARG COURSE_COMMIT=1bfaff212a3243328bca2522d0e2f13ebb40817a
-ARG GITHUB_PROXY=https://gh-proxy.com/
 RUN python3 /tmp/rc/fetch.py src wangxunx/dream-circuit-lap ${COURSE_COMMIT} /tmp/rc/course \
  && python3 -c 'import json; m = json.load(open("/tmp/rc/course/media/manifest.json")); \
 [print(f["sha256"], "media/" + n, m["base_url"] + "/" + n) for n, f in m["files"].items()]; \
 [print(f["sha256"], "fonts/" + n, f["url"]) for n, f in m["fonts"].items()]' > /tmp/rc/media.txt \
  && while read -r sha path url; do \
-      python3 /tmp/rc/fetch.py file "$sha" "/opt/dream-circuit-lap/$path" ${GITHUB_PROXY:+"${GITHUB_PROXY}${url}"} "$url" || exit 1; \
+      python3 /tmp/rc/fetch.py file "$sha" "/opt/dream-circuit-lap/$path" "$url" || exit 1; \
     done < /tmp/rc/media.txt \
  && cp /tmp/rc/course/media/manifest.json /opt/dream-circuit-lap/manifest.json \
  && rm -rf /tmp/rc/course /tmp/rc/media.txt
@@ -60,7 +61,7 @@ ENV DREAM_CIRCUIT_MEDIA_CACHE=/opt/dream-circuit-lap/media \
 
 # OpenSSH server baked in, so Radeon Cloud's SSH setup finds sshd and skips its launch-time apt install
 # (which depends on the Ubuntu archive being fast from the cluster). Host keys are generated per instance.
-ARG APT_MIRROR=mirrors.aliyun.com
+ARG APT_MIRROR=mirrors.huaweicloud.com
 COPY add_openssh.sh /tmp/add_openssh.sh
 RUN sh /tmp/add_openssh.sh && rm -f /tmp/add_openssh.sh
 

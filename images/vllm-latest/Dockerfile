@@ -14,7 +14,7 @@ RUN SP=$(python3 -c "import sysconfig; print(sysconfig.get_paths()['purelib'])")
 
 # OpenSSH server baked in, so Radeon Cloud's SSH setup finds sshd and skips its launch-time apt install
 # (which depends on the Ubuntu archive being fast from the cluster). Host keys are generated per instance.
-ARG APT_MIRROR=mirrors.aliyun.com
+ARG APT_MIRROR=mirrors.huaweicloud.com
 COPY add_openssh.sh /tmp/add_openssh.sh
 RUN sh /tmp/add_openssh.sh && rm -f /tmp/add_openssh.sh
 

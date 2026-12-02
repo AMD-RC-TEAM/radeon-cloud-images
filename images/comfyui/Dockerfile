@@ -5,6 +5,9 @@ FROM docker.io/rocm/pytorch:rocm7.14.1_ubuntu24.04_py3.12_pytorch_release_2.12.0
 
 # The build sets this to a PyPI mirror reachable from the build cluster; it is not kept in the image.
 ARG PIP_INDEX_URL
+# The team's github.com proxy, serving github.com's paths: GitHub source tarballs and downloads try it first, then
+# GitHub itself, which gave the build cluster about 0.1 MB/s on 12-02. Empty: GitHub only.
+ARG GITHUB_MIRROR=https://gh-test.anruicloud.com
 ARG COMFYUI_COMMIT=989d93d0d968e704c589ce0146bb18c77f6b50cc
 ENV COMFY_PORT=8188
 
@@ -20,7 +23,7 @@ RUN python3 /tmp/rc/fetch_src.py tar comfyanonymous/ComfyUI ${COMFYUI_COMMIT} /o
 
 # OpenSSH server baked in, so Radeon Cloud's SSH setup finds sshd and skips its launch-time apt install
 # (which depends on the Ubuntu archive being fast from the cluster). Host keys are generated per instance.
-ARG APT_MIRROR=mirrors.aliyun.com
+ARG APT_MIRROR=mirrors.huaweicloud.com
 COPY add_openssh.sh /tmp/add_openssh.sh
 RUN sh /tmp/add_openssh.sh && rm -f /tmp/add_openssh.sh
 

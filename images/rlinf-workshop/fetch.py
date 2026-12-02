@@ -1,7 +1,11 @@
 """Build-time downloads with retries (connections from the build cluster to github.com drop intermittently).
 
-    python3 fetch.py src  <owner/repo> <40-hex commit> <dest dir>     # GitHub source tarball via codeload
+    python3 fetch.py src  <owner/repo> <40-hex commit> <dest dir>     # GitHub source tarball
     python3 fetch.py file <sha256> <dest file> <url> [<url> ...]      # first URL that works, checked against sha256
+
+GITHUB_MIRROR (a build ARG; empty or unset: github.com only) is the team's github.com proxy, which serves github.com's
+paths: a source tarball comes from <mirror>/<owner/repo>/archive/<commit>.tar.gz first, then codeload.github.com, and
+every https://github.com/ URL given to `file` is tried on the mirror first, then as given.
 
 Files are written to disk (the RoboTwin assets are several GB each) and verified before they are kept. Files of
 64 MB or more are fetched as 32 MB byte ranges over 8 parallel connections when the server supports ranges (Hugging
@@ -12,6 +16,7 @@ dead one does not use up the build.
 import concurrent.futures, hashlib, os, re, shutil, sys, tarfile, time, urllib.request
 
 UA = {"User-Agent": "rlinf-workshop-image-build/1.0"}  # some CDNs (releases.astral.sh) refuse Python's default one
+MIRROR = os.environ.get("GITHUB_MIRROR", "").rstrip("/")
 TIMEOUT = 120
 PARALLEL_MIN, PART, CONNECTIONS = 64 * 2**20, 32 * 2**20, 8
 PART_DEADLINE = 600  # a range still unfinished after 10 minutes is being trickled (CDN throttling): retry it
@@ -99,7 +104,9 @@ if kind == "src":
     repo, commit, dest = sys.argv[2:5]
     assert re.fullmatch(r"[0-9a-f]{40}", commit), "pin a full commit"
     tmp = dest.rstrip("/") + ".tar.gz"
-    if not download(f"https://codeload.github.com/{repo}/tar.gz/{commit}", tmp):
+    urls = ([f"{MIRROR}/{repo}/archive/{commit}.tar.gz"] if MIRROR else []) + \
+        [f"https://codeload.github.com/{repo}/tar.gz/{commit}"]
+    if not any(download(url, tmp, max(2, 6 // len(urls))) for url in urls):
         sys.exit(f"could not download {repo}@{commit}")
     parent = os.path.dirname(dest.rstrip("/")) or "."
     os.makedirs(parent, exist_ok=True)
@@ -117,7 +124,9 @@ if kind == "src":
     os.remove(tmp)
     print(f"{repo}@{commit[:12]} -> {dest}")
 elif kind == "file":
-    digest, out, urls = sys.argv[2], sys.argv[3], sys.argv[4:]
+    digest, out = sys.argv[2], sys.argv[3]
+    urls = [u for url in sys.argv[4:] for u in
+            ([MIRROR + url[len("https://github.com"):]] if MIRROR and url.startswith("https://github.com/") else []) + [url]]
     for url in urls:
         attempts = max(2, 6 // len(urls))
         size = ranged_size(url)

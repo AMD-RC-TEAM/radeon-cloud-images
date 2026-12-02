@@ -27,7 +27,7 @@ ENV AMDGPU_TARGETS=gfx1100 \
 # 1. The system packages the RLinf image installs (build tools, OpenGL/EGL/Vulkan/Mesa for SAPIEN, video codecs, ...).
 #    They come from the Ubuntu archive, so only the Ubuntu sources are used for this step (the base image's
 #    repo.radeon.com sources are skipped and left in place).
-ARG APT_MIRROR=mirrors.aliyun.com
+ARG APT_MIRROR=mirrors.huaweicloud.com
 COPY apt-packages.txt /tmp/rc/
 RUN sed -i -e "s@//.*archive.ubuntu.com@//${APT_MIRROR}@g" -e "s@//security.ubuntu.com@//${APT_MIRROR}@g" /etc/apt/sources.list && \
     apt-get -o Dir::Etc::SourceParts=/dev/null update && \
@@ -46,7 +46,10 @@ COPY requirements.txt torch-wheels.txt fetch.py /tmp/rc/
 #    PyPI's newest one up to 7.2, which is 7.0.2: with this environment first on PATH the `amd-smi` command runs with its
 #    Python, and AMD SMI 26.2's command needs the bindings of its own release.
 # The build sets PIP_INDEX_URL to a PyPI mirror reachable from the build cluster; it is not kept in the image.
-ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+ARG PIP_INDEX_URL=https://repo.huaweicloud.com/repository/pypi/simple/
+# The team's github.com proxy, serving github.com's paths: GitHub source tarballs and downloads try it first, then
+# GitHub itself, which gave the build cluster about 0.1 MB/s on 12-02. Empty: GitHub only.
+ARG GITHUB_MIRROR=https://gh-test.anruicloud.com
 #    (uv settings for the build only; ARGs are not kept in the image)
 ARG UV_PYTHON_INSTALL_DIR=/opt/venv/.python
 ARG UV_LINK_MODE=copy
@@ -96,15 +99,11 @@ ARG LEROBOT_COMMIT=0cf864870cf29f4738d3ade893e6fd13fbd7cdb5
 ARG LINGBOT_VLA_COMMIT=a57f084679bccf976d90b2fe8b9a2372c81d86c2
 ARG LINGBOT_DEPTH_COMMIT=64f964fbce4746bccd251b7ed5a10efa922b6675
 ARG MOGE_COMMIT=07444410f1e33f402353b99d6ccd26bd31e469e8
-# GitHub Releases downloads go through this proxy first (gh-proxy.org stopped answering from the build cluster on
-# 2026-11-19, and GitHub release assets time out there), then directly to github.com; the file is checked by sha256
-# either way. Set it empty to use github.com only.
-ARG GITHUB_PROXY=https://gh-proxy.com/
 ARG FLASH_ATTN_WHEEL=flash_attn-2.8.3+rocm7.2torch2.11cxx11abiTRUE-cp311-cp311-linux_x86_64.whl
 ARG FLASH_ATTN_WHEEL_URL=https://github.com/RLinf/flash-attention/releases/download/v2.8.3/flash_attn-2.8.3%2Brocm7.2torch2.11cxx11abiTRUE-cp311-cp311-linux_x86_64.whl
 RUN V=/opt/venv/lingbotvla && L=$V/lingbot-vla && M=$L/lingbotvla/models/vla/vision_models && \
     python3 /tmp/rc/fetch.py file 5ca271152ccddb15d91abab09945e056fca5a3fa33f78827c95ccaf9b7e9813b /tmp/rc/${FLASH_ATTN_WHEEL} \
-        ${GITHUB_PROXY:+"${GITHUB_PROXY}${FLASH_ATTN_WHEEL_URL}"} "${FLASH_ATTN_WHEEL_URL}" && \
+        "${FLASH_ATTN_WHEEL_URL}" && \
     python3 /tmp/rc/fetch.py src huggingface/lerobot ${LEROBOT_COMMIT} /tmp/rc/lerobot && \
     python3 /tmp/rc/fetch.py src RLinf/lingbot-vla ${LINGBOT_VLA_COMMIT} $L && \
     python3 /tmp/rc/fetch.py src Robbyant/lingbot-depth ${LINGBOT_DEPTH_COMMIT} $M/lingbot-depth && \

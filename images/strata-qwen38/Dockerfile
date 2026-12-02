@@ -3,7 +3,7 @@
 # The base is the public ROCm 7.2.1 dev image: the engine is built and measured against ROCm 7.2.1 libraries (no torch needed).
 FROM docker.io/rocm/dev-ubuntu-24.04:7.2.1-complete@sha256:3db551c4e1229aac1857ac44fcb6141bb749f41348eb572452f11279153c13c3
 
-ARG APT_MIRROR=mirrors.aliyun.com
+ARG APT_MIRROR=mirrors.huaweicloud.com
 ARG PIP_INDEX_URL
 
 # Python for JupyterLab and the platform's launch check: a venv at /opt/venv, first on PATH (as in the other images).

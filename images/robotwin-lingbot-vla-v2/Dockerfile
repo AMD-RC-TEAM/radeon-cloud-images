@@ -27,6 +27,9 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONPATH=/opt/aiter
 
 ARG PIP_INDEX_URL=
+# The team's github.com proxy, serving github.com's paths: GitHub source tarballs and downloads try it first, then
+# GitHub itself, which gave the build cluster about 0.1 MB/s on 12-02. Empty: GitHub only.
+ARG GITHUB_MIRROR=https://gh-test.anruicloud.com
 ARG ROBOTWIN_COMMIT=e154702de28cac4b9bfe0299044303f507236bb3
 ARG ROBOTWIN_RADEON_CLOUD_COMMIT=f1683c77a0e1cea06f9beb03ba0a6c9e4261773b
 ARG XPOLICYLAB_COMMIT=c37109c500be67d0dea6b36bf7337bbd26e763cd
@@ -46,14 +49,21 @@ RUN apt-get update -qq && \
 
 COPY requirements.txt /tmp/robotwin-requirements.txt
 
+# The two git+https://github.com/ requirements (pinned commits, which git checks on arrival) are cloned through
+# GITHUB_MIRROR first: git's insteadOf, set only in this command's environment, not in the image. On failure the whole
+# install runs once more from github.com.
 RUN /opt/venv/bin/python -m venv --system-site-packages /opt/robotwin-env && \
     MODEL_SITE="$(/opt/robotwin-env/bin/python -c 'import site; print(site.getsitepackages()[0])')" && \
     BASE_SITE="$(/opt/venv/bin/python -c 'import site; print(site.getsitepackages()[0])')" && \
     printf '%s\n' "${BASE_SITE}" > "${MODEL_SITE}/rocm_image_venv.pth" && \
     awk '/^(pip|setuptools|wheel)==/{print}' /tmp/robotwin-requirements.txt > /tmp/robotwin-build-tools.txt && \
     /opt/robotwin-env/bin/python -m pip install --no-deps -r /tmp/robotwin-build-tools.txt && \
-    /opt/robotwin-env/bin/python -m pip install --no-deps --no-build-isolation --prefer-binary \
-        -r /tmp/robotwin-requirements.txt
+    requirements() { /opt/robotwin-env/bin/python -m pip install --no-deps --no-build-isolation --prefer-binary \
+        -r /tmp/robotwin-requirements.txt; } && \
+    if [ -n "${GITHUB_MIRROR}" ]; then \
+        GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.${GITHUB_MIRROR%/}/.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/ \
+            requirements || requirements; \
+    else requirements; fi
 
 RUN /opt/robotwin-env/bin/python -c 'import torch, torchvision, numpy, sapien, mplib, lerobot, jupyterlab, tornado, pipeline, utils3d; \
 assert torch.__file__.startswith("/opt/venv/") and torch.version.hip; \

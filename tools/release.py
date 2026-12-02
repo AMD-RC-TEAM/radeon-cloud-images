@@ -33,7 +33,9 @@ def registry_hosts():
     return [r.split("/")[0] for r in (PULL, PUSH) if r]
 BUILD_NS = "amd-oneclick-ci-runners"
 KANIKO_PATH = "/kaniko-project/executor@sha256:8a4f9af8ef55ef8bfaf4cfd7b15dc956609e14a4402efefd5fb2e49a0c06e2c8"  # v1.23.2
-PIP_INDEX = "https://mirrors.aliyun.com/pypi/simple/"   # pypi.org is not reachable from the cluster
+# pypi.org is not reachable from the cluster. Huawei Cloud measured fastest from it on 12-02 (92-104 MB/s for a 16.5 MB
+# wheel; NJU 44-49, BFSU 34-43, Aliyun 0.07).
+PIP_INDEX = "https://repo.huaweicloud.com/repository/pypi/simple/"
 HF_ENDPOINT = "https://hf-mirror.com"                   # huggingface.co is not reachable either
 HF_CACHE_HOSTPATH = "/nvme0/data/rc-images-ci-hf-cache"   # on the CI node (amd-oneclick.io/workload-ci=enabled)
 
