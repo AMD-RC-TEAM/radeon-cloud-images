@@ -11,8 +11,11 @@
 set -eu
 R=/tmp/rc
 V=/opt/vllm
-# libmpi.so.40 / libmpi_cxx.so.40 (torch), libjpeg.so.8 (torchvision), libnuma.so.1 and libgomp.so.1 (torch).
-sh $R/add_packages.sh libopenmpi3t64 libjpeg-turbo8 libnuma1 libgomp1 libdw1t64
+# libmpi.so.40 / libmpi_cxx.so.40 (torch), libjpeg.so.8 (torchvision), libnuma.so.1 and libgomp.so.1 (torch),
+# libdw.so.1 (torch, vLLM, aiter, flash-attn). libdw1t64 at exactly the base's libelf1t64 version: both come from elfutils
+# and strata loads libelf.so.1, so a newer libdw1t64 would upgrade the library strata loads (CI 12-02: the check below).
+ELF=$(dpkg-query -W -f='${Version}' libelf1t64)
+sh $R/add_packages.sh libopenmpi3t64 libjpeg-turbo8 libnuma1 libgomp1 "libdw1t64=$ELF"
 python3 -m venv $V
 $V/bin/pip install --no-cache-dir --no-deps --require-hashes -r $R/requirements-vllm.txt
 WHEELS=https://wheels.vllm.ai/rocm/4ba787ec9959e566d3b587a796dff07673324da5/rocm72-wheels
