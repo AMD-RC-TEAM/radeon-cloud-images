@@ -2,6 +2,7 @@
 # Resolved with pip (--dry-run --report, binary wheels only, Python 3.12) for vllm 0.33.0+rocm72 with the eight
 # wheels of vllm-wheels.txt already present, so this is vLLM's own dependency set for that build, nothing more.
 # One constraint added, as the upstream vllm-openai-rocm image build sets it: opentelemetry-api<=1.40.0.
+# openai 3.61.0, not 3.62.0: the build's PyPI mirror did not have 3.62.0 on 12-02 (vLLM only sets a floor).
 # To update: repeat the resolution for the new vllm-wheels.txt and replace this list.
 Jinja2==3.1.6
 MarkupSafe==3.0.4
@@ -116,7 +117,7 @@ onnx==1.22.0
 onnx-ir==1.1.0
 onnxscript==0.7.2
 onnxslim==0.1.99
-openai==3.62.0
+openai==3.61.0
 opencv-python-headless==5.1.0.95
 opentelemetry-api==1.40.0
 opentelemetry-exporter-otlp==1.40.0
