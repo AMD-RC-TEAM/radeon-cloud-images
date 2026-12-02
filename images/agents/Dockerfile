@@ -50,8 +50,8 @@ RUN sh /tmp/rc/add_vllm.sh && rm -rf /tmp/rc
 # 4. The harnesses and the supervisor (add_agents.sh). Versions as Radeon-Cloud-Agents deploy/direct/render.py VERSIONS.
 #    The supervisor artifact is built in Radeon-Cloud-Agents (deploy/artifact/build.py: src/radeon_agents, web/ and the
 #    Python lock of one commit, as one tar with a fixed sha256) and pushed to Harbor as rc-artifacts/agents-supervisor.
-#    >>> PLACEHOLDER: the digest below and SUPERVISOR_SHA256 are not real yet. Replace both after pushing the artifact
-#    >>> (the build fails at this COPY until then).
+#    Current: agents-supervisor:0.1.0-d8ca7eb (Radeon-Cloud-Agents commit d8ca7eb). To update, rebuild the artifact from the
+#    new commit, push it the same way, and change the digest and SUPERVISOR_SHA256 together.
 ARG CLAUDE_VERSION=2.1.329
 ARG CODEX_VERSION=0.171.0
 ARG OPENCODE_VERSION=1.19.6
@@ -60,8 +60,8 @@ ARG NODE_VERSION=24.11.1
 ARG NODE_SHA256=60e3b0a8500819514aca603487c254298cd776de0698d3cd08f11dba5b8289a8
 ARG NODE_MIRROR=https://npmmirror.com/mirrors/node
 ARG NPM_REGISTRY=https://registry.npmmirror.com
-ARG SUPERVISOR_SHA256=0000000000000000000000000000000000000000000000000000000000000000
-COPY --from=rc-artifacts/agents-supervisor@sha256:0000000000000000000000000000000000000000000000000000000000000000 /artifact/supervisor.tar /tmp/rc/supervisor.tar
+ARG SUPERVISOR_SHA256=3a29eb72868ff648dc05048fd0c4233924320cf4e37cc7285078ca7152a2730b
+COPY --from=rc-artifacts/agents-supervisor@sha256:d7c82765bef08d75098b8f29781d8d9e728c6ccc2a4b89812aa406670e32ebbf /artifact/supervisor.tar /tmp/rc/supervisor.tar
 COPY add_agents.sh fetch.py /tmp/rc/
 RUN sh /tmp/rc/add_agents.sh && rm -rf /tmp/rc
 
