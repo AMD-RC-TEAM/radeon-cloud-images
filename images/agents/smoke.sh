@@ -31,6 +31,9 @@ v=$(timeout 60 /opt/b0/current/bin/strata --version) || { echo "FAIL: strata --v
 [[ "$v" == strata\ * ]] || { echo "FAIL: strata --version printed '$v'"; exit 1; }
 timeout 60 /opt/b0/current/bin/strata --help >/tmp/strata-help.txt 2>&1 || { cat /tmp/strata-help.txt; echo "FAIL: strata --help"; exit 1; }
 echo "strata: $v, --help ok ($(wc -l < /tmp/strata-help.txt) lines)"
+prof=/opt/strata/profiles/qwen38-flash-next/expert-profile.bin
+python3 -c 'import struct,sys; b=open(sys.argv[1],"rb").read(24); assert b[:4]==b"STRP" and struct.unpack_from("<5I",b,4)[1:3]==(48,512), b' "$prof" || { echo "FAIL: expert profile"; exit 1; }
+echo "expert profile: $(stat -c %s "$prof") bytes, 48 x 512"
 (cd /opt/strata/control && /opt/strata/venv/bin/python -c 'import sys; sys.path.insert(0, "."); import serve.server; print("strata server imports")')
 # The real start script, as the supervisor runs it, stops at the model check without a model (exit 2).
 t=$(mktemp -d)

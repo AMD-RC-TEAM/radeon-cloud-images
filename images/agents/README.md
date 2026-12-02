@@ -9,6 +9,7 @@ model servers. `/opt/agents/versions.json` lists the versions.
 |---|---|
 | `/opt/b0/current` → `/opt/b0/v3.6` | Strata engine bundle b0-1x-v3.6.2 (`run.sh`, `bin/strata`); `/opt/b0/libs.before` = the libraries it loads |
 | `/opt/strata/control`, `/opt/strata/venv` | Strata's OpenAI server and its Python |
+| `/opt/strata/profiles/qwen38-flash-next/expert-profile.bin` | Qwen3.8-Flash-Next's expert profile (production's file, Harbor build input `rc-artifacts/strata-expert-profile`, sha256 `8f59b4aa…`); the Agents prepare step copies it into the prepared model folder |
 | `/opt/vllm` | vLLM 0.33.0 (ROCm 7.2 wheels from wheels.vllm.ai) in its own venv; `vllm`, `hf` |
 | `/opt/agents/bin` | `claude`, `codex`, `opencode`, `dsh`, `rg`, and `vllm`, `hf` linked from `/opt/vllm` (first on `PATH`) |
 | `/opt/agents/node24` | Node.js 24.11.1 for the harnesses |

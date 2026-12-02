@@ -34,6 +34,12 @@ ARG STRATA_BUNDLE_SHA256=92e7fc9fee5a4c17b4bbc008d90de6341713d0d980e24e2f222c38d
 COPY --from=rc-artifacts/strata-bundle@sha256:3c50a25796a2b203bd7f9d9cc8ce899cfc90b9b4342c9129f716673edaf87233 /bundle/context.tgz /tmp/strata/context.tgz
 COPY add_strata.sh /tmp/rc/add_strata.sh
 RUN sh /tmp/rc/add_strata.sh && rm -rf /tmp/rc
+#    The expert profile of Qwen3.8-Flash-Next (which experts start resident; 48 layers x 512 experts, all 24,576 ranked):
+#    production's own file, not in git or the bundle, pushed to Harbor as a sha-pinned build input (owner decision 12-02).
+#    The Agents prepare step copies it into the prepared model folder next to the files it builds from the bundle.
+COPY --from=rc-artifacts/strata-expert-profile@sha256:719b8e4f27eaa57d1365db09c06c1a3c8014a69bca5019ed4207e55ee22d11da /artifact/ /opt/strata/profiles/qwen38-flash-next/
+RUN cd /opt/strata/profiles/qwen38-flash-next && sha256sum -c SHA256SUMS && \
+    echo "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf  expert-profile.bin" | sha256sum -c -
 
 # 3. vLLM 0.33.0 in its own venv /opt/vllm (add_vllm.sh): vLLM's ROCm 7.2 wheels (vllm-wheels.txt, sha256-checked) and
 #    its pinned PyPI dependencies (requirements-vllm.txt), all --no-deps; the RDNA3 attention default of images/vllm.
