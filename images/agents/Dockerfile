@@ -34,12 +34,18 @@ ARG STRATA_BUNDLE_SHA256=92e7fc9fee5a4c17b4bbc008d90de6341713d0d980e24e2f222c38d
 COPY --from=rc-artifacts/strata-bundle@sha256:3c50a25796a2b203bd7f9d9cc8ce899cfc90b9b4342c9129f716673edaf87233 /bundle/context.tgz /tmp/strata/context.tgz
 COPY add_strata.sh /tmp/rc/add_strata.sh
 RUN sh /tmp/rc/add_strata.sh && rm -rf /tmp/rc
-#    The expert profile of Qwen3.8-Flash-Next (which experts start resident; 48 layers x 512 experts, all 24,576 ranked):
-#    production's own file, not in git or the bundle, pushed to Harbor as a sha-pinned build input (owner decision 12-02).
-#    The Agents prepare step copies it into the prepared model folder next to the files it builds from the bundle.
-COPY --from=rc-artifacts/strata-expert-profile@sha256:719b8e4f27eaa57d1365db09c06c1a3c8014a69bca5019ed4207e55ee22d11da /artifact/ /opt/strata/profiles/qwen38-flash-next/
-RUN cd /opt/strata/profiles/qwen38-flash-next && sha256sum -c SHA256SUMS && \
-    echo "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf  expert-profile.bin" | sha256sum -c -
+#    Qwen3.8-Flash-Next's small model files that are in neither the bundle nor the GGUF (owner decision 12-02: production's
+#    own files, equal to production's SHA256SUMS of 11-29), one sha-pinned Harbor build input: expert-profile.bin (which
+#    experts start resident; 48 layers x 512 experts, all 24,576 ranked; in no git tree), draft-vocab.bin and
+#    hipblaslt-tuning.txt (= the fork's rdna3/draft-vocab.bin and engine/tools/hip/gfx1100-hipblaslt-100202.txt at tag
+#    b0-1x-v3.6.2) and mtp-draft_vocab.bin (production's mtp/draft_vocab.bin). The Agents prepare step copies them into
+#    the prepared model folder next to the pack and the MTP draft layer it builds from the GGUF.
+COPY --from=rc-artifacts/strata-model-files@sha256:8df647e4ae7c5e4acbaaa8316df7b1b7f074e3941fd095cb535c632c29864ad8 /artifact/ /opt/strata/models/qwen38-flash-next/
+RUN cd /opt/strata/models/qwen38-flash-next && sha256sum -c SHA256SUMS && printf '%s\n' \
+      "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf  expert-profile.bin" \
+      "e93f8cd23075d98ccdb4bf10d10c69613a25ec449afc062d0c9dbd33dfb96122  draft-vocab.bin" \
+      "a594869223200c62019d3c997345e89664d5126fcbd089a44f4f95a267ad2ff3  hipblaslt-tuning.txt" \
+      "b1e1d3a7a9e4bf862dcd5923ce661fb59bbd07907e594df5cf86a62ac235cb91  mtp-draft_vocab.bin" | sha256sum -c -
 #    llama.cpp's gguf-py at the commit the bundle's setup.py pins (LLAMA_CPP_COMMIT): the prepare step's tools (iq_pack.py,
 #    mtp_pack.py, mtp_rt.py) read GGUF with it, and only this gguf-py knows Q2_0 (type 42). Pure Python; its packages
 #    (numpy, PyYAML, requests, tqdm) are in Strata's venv. The tools find it through STRATA_GGUF_PY (below).
