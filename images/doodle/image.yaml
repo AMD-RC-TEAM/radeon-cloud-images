@@ -1,0 +1,8 @@
+# Release settings for this image (read by tools/release.py and tools/upstream_check.py).
+name: doodle
+rc_repo: rc/doodle
+catalog_row: "Doodle"   # label only: not a notebook catalog image; Creative Factory deploys rc/doodle@<digest>
+smoke: doodle
+notebook: false   # no sshd/JupyterLab: the smoke skips the shared SSH-environment check (tools/release.py)
+upstream:            # the registry/repo come from the Dockerfile's FROM line
+  tag_regex: '^rocm7\.14\.[0-9]+_ubuntu24\.04_py3\.12_pytorch_release_2\.12\.[0-9]+$'   # stay on the base the app was tested on
