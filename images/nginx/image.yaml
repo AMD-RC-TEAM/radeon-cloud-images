@@ -1,0 +1,7 @@
+# Release settings for this image (read by tools/release.py and tools/upstream_check.py).
+name: nginx
+rc_repo: rc/nginx
+catalog_row: "nginx"   # label only: not a notebook catalog image; deployments pin library/nginx@<digest>
+smoke: nginx
+upstream:
+  tag_regex: '^1\.30\.[0-9]+$'   # stay on the 1.30 line
