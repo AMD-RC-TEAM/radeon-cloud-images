@@ -9,8 +9,8 @@ model servers. `/opt/agents/versions.json` lists the versions.
 |---|---|
 | `/opt/b0/current` → `/opt/b0/v3.6` | Strata engine bundle b0-1x-v3.6.2 (`run.sh`, `bin/strata`); `/opt/b0/libs.before` = the libraries it loads |
 | `/opt/strata/control`, `/opt/strata/venv` | Strata's OpenAI server and its Python |
-| `/opt/strata/gguf-py` | llama.cpp's gguf-py at the commit Strata's setup pins (`STRATA_GGUF_PY`), for the model prepare tools; `/opt/strata/gguf-py.commit` records that commit |
-| `/opt/strata/models/qwen38-flash-next/` | Qwen3.8-Flash-Next's files that are in neither the bundle nor the GGUF: `expert-profile.bin`, `draft-vocab.bin`, `hipblaslt-tuning.txt`, `mtp-draft_vocab.bin` (production's files, Harbor build input `rc-artifacts/strata-model-files`); the Agents prepare step copies them into the prepared model folder |
+| `/opt/strata/gguf-py` | llama.cpp's gguf-py at the commit Strata's setup pins (`STRATA_GGUF_PY`), for the bundle's tools that make the model files below; `/opt/strata/gguf-py.commit` records that commit |
+| `/opt/strata/models/qwen38-flash-next/` | The files strata serves Qwen3.8-Flash-Next from beside the GGUF: the pack, the MTP draft layer, `expert-profile.bin`, `draft-vocab.bin`, `hipblaslt-tuning.txt` (16 files, 2.4 GB, production's own; Harbor build input `rc-artifacts/strata-model-files`), with `SHA256SUMS` and `gguf.txt`, the GGUF shards they were made from. The Agents supervisor links them next to a GGUF that matches that list; no machine builds them |
 | `/opt/vllm` | vLLM 0.33.0 (ROCm 7.2 wheels from wheels.vllm.ai) in its own venv; `vllm`, `hf` |
 | `/opt/agents/bin` | `claude`, `codex`, `opencode`, `dsh`, `rg`, and `vllm`, `hf` linked from `/opt/vllm` (first on `PATH`) |
 | `/opt/agents/node24` | Node.js 24.11.1 for the harnesses |

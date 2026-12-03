@@ -34,6 +34,17 @@ echo "strata: $v, --help ok ($(wc -l < /tmp/strata-help.txt) lines)"
 prof=/opt/strata/models/qwen38-flash-next/expert-profile.bin
 python3 -c 'import struct,sys; b=open(sys.argv[1],"rb").read(24); assert b[:4]==b"STRP" and struct.unpack_from("<5I",b,4)[1:3]==(48,512), b' "$prof" || { echo "FAIL: expert profile"; exit 1; }
 echo "expert profile: $(stat -c %s "$prof") bytes, 48 x 512"
+# The files strata serves Qwen3.8-Flash-Next from, as the supervisor will look for them: whole, and with the list of
+# the GGUF shards they were made from.
+/opt/agents/venv/bin/python -c 'import sys
+from radeon_agents.common import catalog
+from radeon_agents.supervisor import weights
+spec = catalog.load().gpu_model("Qwen3.8-Flash-Next")
+folder = spec["prepared"]
+assert weights.complete(folder), "files missing in " + folder
+rows = weights.listed(folder)
+assert len(rows) == 2 and sum(size for _, size in rows) > 70e9, rows
+print("strata model files:", folder, "for", ", ".join(name for name, _ in rows))' || { echo "FAIL: strata model files"; exit 1; }
 /opt/strata/venv/bin/python -c 'import sys; sys.path.insert(0, "/opt/strata/control/tools"); import _paths; _paths.add_gguf_py(); import gguf; assert gguf.GGMLQuantizationType(42).name == "Q2_0"; print("prepare tools: gguf-py", gguf.__file__)' || { echo "FAIL: gguf-py for the prepare tools"; exit 1; }
 (cd /opt/strata/control && /opt/strata/venv/bin/python -c 'import sys; sys.path.insert(0, "."); import serve.server; print("strata server imports")')
 # The real start script, as the supervisor runs it, stops at the model check without a model (exit 2).

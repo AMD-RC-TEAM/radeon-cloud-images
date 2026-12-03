@@ -44,20 +44,23 @@ ARG STRATA_BUNDLE_SHA256=92e7fc9fee5a4c17b4bbc008d90de6341713d0d980e24e2f222c38d
 COPY --from=rc-artifacts/strata-bundle@sha256:3c50a25796a2b203bd7f9d9cc8ce899cfc90b9b4342c9129f716673edaf87233 /bundle/context.tgz /tmp/strata/context.tgz
 COPY add_strata.sh /tmp/rc/add_strata.sh
 RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL:-$PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_strata.sh && rm -rf /tmp/rc
-#    Qwen3.8-Flash-Next's small model files that are in neither the bundle nor the GGUF (owner decision 12-02: production's
-#    own files, equal to production's SHA256SUMS of 11-29), one sha-pinned Harbor build input: expert-profile.bin (which
-#    experts start resident; 48 layers x 512 experts, all 24,576 ranked; in no git tree), draft-vocab.bin and
-#    hipblaslt-tuning.txt (= the fork's rdna3/draft-vocab.bin and engine/tools/hip/gfx1100-hipblaslt-100202.txt at tag
-#    b0-1x-v3.6.2) and mtp-draft_vocab.bin (production's mtp/draft_vocab.bin). The Agents prepare step copies them into
-#    the prepared model folder next to the pack and the MTP draft layer it builds from the GGUF.
-COPY --from=rc-artifacts/strata-model-files@sha256:8df647e4ae7c5e4acbaaa8316df7b1b7f074e3941fd095cb535c632c29864ad8 /artifact/ /opt/strata/models/qwen38-flash-next/
-RUN cd /opt/strata/models/qwen38-flash-next && sha256sum -c SHA256SUMS && printf '%s\n' \
-      "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf  expert-profile.bin" \
-      "e93f8cd23075d98ccdb4bf10d10c69613a25ec449afc062d0c9dbd33dfb96122  draft-vocab.bin" \
-      "a594869223200c62019d3c997345e89664d5126fcbd089a44f4f95a267ad2ff3  hipblaslt-tuning.txt" \
-      "b1e1d3a7a9e4bf862dcd5923ce661fb59bbd07907e594df5cf86a62ac235cb91  mtp-draft_vocab.bin" | sha256sum -c -
-#    llama.cpp's gguf-py at the commit the bundle's setup.py pins (LLAMA_CPP_COMMIT): the prepare step's tools (iq_pack.py,
-#    mtp_pack.py, mtp_rt.py) read GGUF with it, and only this gguf-py knows Q2_0 (type 42). Pure Python; its packages
+#    Qwen3.8-Flash-Next's files that strata serves from beside the GGUF, one sha-pinned Harbor build input (owner decision
+#    12-03): the pack and the MTP draft layer made from the model once, and the small files that are in neither the bundle
+#    nor the GGUF (expert-profile.bin: which experts start resident; draft-vocab.bin, hipblaslt-tuning.txt). 16 files,
+#    2.4 GB, equal to production's SHA256SUMS of 11-29 file by file; built on wx-k8s-prod-s-041 on 12-02 with this
+#    bundle's tools and pushed from there on 12-03. They are the same on every machine, so no machine builds them (before,
+#    each node did, which needed memory held back on every node). gguf.txt lists the GGUF shards they were made from
+#    (sha256, size, name): the Agents supervisor serves the model only from a copy whose names and sizes match it.
+#    The checks: the two lists are the pinned ones, every file matches SHA256SUMS, and nothing else is in the folder.
+ARG STRATA_FILES_SUMS_SHA256=8f9241481798a40daf4e31798f5748795610ad5da852c782fc11b39e3daea361
+ARG STRATA_FILES_GGUF_SHA256=41c8d0d2c252370ea5e49306a9459d26f2c53526a592cf2ca4450a40e0984f25
+COPY --from=rc-artifacts/strata-model-files@sha256:00cf1146d3fab63c064b8fb72d94ce36fac81df0a0beb2c212a60f8044c23908 /artifact/ /opt/strata/models/qwen38-flash-next/
+RUN cd /opt/strata/models/qwen38-flash-next && printf '%s\n' \
+      "${STRATA_FILES_SUMS_SHA256}  SHA256SUMS" "${STRATA_FILES_GGUF_SHA256}  gguf.txt" | sha256sum -c - && \
+    sha256sum -c SHA256SUMS && \
+    test "$(find . -type f | wc -l)" = "$(( $(wc -l < SHA256SUMS) + 2 ))" && test "$(wc -l < gguf.txt)" = 2
+#    llama.cpp's gguf-py at the commit the bundle's setup.py pins (LLAMA_CPP_COMMIT): the bundle's tools that make the
+#    files above (iq_pack.py, mtp_pack.py, mtp_rt.py) read GGUF with it, so they can be made again for a new bundle, and only this gguf-py knows Q2_0 (type 42). Pure Python; its packages
 #    (numpy, PyYAML, requests, tqdm) are in Strata's venv. The tools find it through STRATA_GGUF_PY (below).
 #    The package's 11 Python files, as one tar pushed to Harbor as rc-artifacts/gguf-py (made from GitHub's files at that
 #    commit; mtime 0, sorted, so the same files give the same digest), each file checked against gguf-py.txt (sha256 at
@@ -91,7 +94,7 @@ RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL:-$PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=12
 # 4. The harnesses and the supervisor (add_agents.sh). Versions as Radeon-Cloud-Agents deploy/direct/render.py VERSIONS.
 #    The supervisor artifact is built in Radeon-Cloud-Agents (deploy/artifact/build.py: src/radeon_agents, web/ and the
 #    Python lock of one commit, as one tar with a fixed sha256) and pushed to Harbor as rc-artifacts/agents-supervisor.
-#    Current: agents-supervisor:0.1.0-39b6fde (Radeon-Cloud-Agents commit 39b6fde). To update, rebuild the artifact from the
+#    Current: agents-supervisor:0.1.0-3c3aed3 (Radeon-Cloud-Agents commit 3c3aed3). To update, rebuild the artifact from the
 #    new commit, push it the same way, and change the digest and SUPERVISOR_SHA256 together.
 ARG CLAUDE_VERSION=2.1.329
 ARG CODEX_VERSION=0.171.0
@@ -101,8 +104,8 @@ ARG NODE_VERSION=24.11.1
 ARG NODE_SHA256=60e3b0a8500819514aca603487c254298cd776de0698d3cd08f11dba5b8289a8
 ARG NODE_MIRROR=https://npmmirror.com/mirrors/node
 ARG NPM_REGISTRY=https://registry.npmmirror.com
-ARG SUPERVISOR_SHA256=deced9c1b30424b7b4d9ac348bc98feb6d1b010b911de7c520944d60c514ffd0
-COPY --from=rc-artifacts/agents-supervisor@sha256:db041887f1dc79cb6553d57012cac43e63567c0f4662671a6ef1b7d79bb1f28c /artifact/supervisor.tar /tmp/rc/supervisor.tar
+ARG SUPERVISOR_SHA256=ad5d6e67ced14db18f810c3c6af32a6252267744d847e4467daf2ebda5906565
+COPY --from=rc-artifacts/agents-supervisor@sha256:e5905912c8f9d7a7aed38e7a99cd8f38378fefadc882bc8243913b6542619637 /artifact/supervisor.tar /tmp/rc/supervisor.tar
 COPY add_agents.sh fetch.py npm-agents.package.json npm-agents.package-lock.json npm-dsh.package.json npm-dsh.package-lock.json /tmp/rc/
 RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL:-$PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_agents.sh && rm -rf /tmp/rc
 
