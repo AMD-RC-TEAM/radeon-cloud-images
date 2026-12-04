@@ -1,16 +1,18 @@
-# Radeon Cloud Agents: the workspace image of one Agents release. It holds the supervisor (the one server in an agent's
-# pod), the four agent harnesses at fixed versions (Claude Code, Codex, OpenCode, DeepSeek Harness) and both model
-# servers: Strata (our RDNA3 engine) and vLLM. One image = one release (Radeon-Cloud-Agents docs/target-architecture.md,
-# section 5). Not a notebook image: Agents pods run this image's command (the supervisor). No JupyterLab.
+# Radeon Cloud Agents, the image for Qwen3.8-Flash-Next: Strata (our RDNA3 engine) with the model's prepared files, plus
+# the same Agents layer as images/agents-cpu: the supervisor (the one server in an agent's pod) and the four agent
+# harnesses at fixed versions (Claude Code, Codex, OpenCode, DeepSeek Harness). One image per model (Radeon-Cloud-Agents
+# issue #8): an Agents release names this image under the key `qwen38-flash-next` and images/agents-cpu under `cpu`.
+# It replaces images/agents, which also held vLLM for Qwen3-14B; that model and vLLM are gone from Agents.
+# Not a notebook image: Agents pods run this image's command (the supervisor), or
+# `python -m radeon_agents.supervisor.strata_serve` to serve the model only. No JupyterLab.
 # The default user is root, as in RCI's notebook images (owner decision 12-02, PR #79 review): Agents pods run as root
 # with allowPrivilegeEscalation false and every capability dropped except the few the pod adds for sshd and the tools
 # (today CHOWN, DAC_OVERRIDE, FOWNER, FSETID, SETGID, SETUID, KILL, NET_BIND_SERVICE, SYS_CHROOT; Radeon-Cloud-Agents
 # deploy/direct/render.py). So there is no USER line and no extra user.
 #
 # Owner decision (12-02): the base is Strata's own, the public ROCm 7.2.1 dev image on Ubuntu 24.04, exactly as in
-# images/strata-qwen38. The engine is built and measured against ROCm 7.2.1 and needs glibc 2.38, so it cannot run on
-# the vLLM image (Ubuntu 22.04, glibc 2.35, ROCm 7.2.3). vLLM goes on top in its own venv, from vLLM's prebuilt
-# ROCm 7.2 wheels, and the build checks that it leaves Strata's libraries untouched (add_vllm.sh).
+# images/strata-qwen38. The engine is built and measured against ROCm 7.2.1 and needs glibc 2.38. The Agents layer goes
+# on top, and the build checks that it leaves Strata's libraries untouched (step 3).
 FROM docker.io/rocm/dev-ubuntu-24.04:7.2.1-complete@sha256:3db551c4e1229aac1857ac44fcb6141bb749f41348eb572452f11279153c13c3
 
 # Mirrors, measured from the build namespace on 12-02 (two rounds, a 7.4 MB .deb and a 16.5 MB wheel): Huawei Cloud gave
@@ -23,14 +25,13 @@ ARG APT_MIRROR=mirrors.huaweicloud.com
 ARG PIP_INDEX_URL
 ARG AGENTS_PIP_INDEX_URL=https://repo.huaweicloud.com/repository/pypi/simple/
 
-# 1. System packages from the Ubuntu archive only (add_packages.sh) and the SSH server (add_openssh.sh).
-#    python3-dev: Triton compiles its small launcher with Python.h.
-#    libdw1t64: libdw.so.1, which torch, vLLM, aiter and flash-attn link. It comes from elfutils with libelf1t64, which
-#    strata loads, and the archive no longer has the base's build (0.190-1.1ubuntu0.1), so installing it moves libelf to
-#    the archive's current 0.190 build. Done here, before strata records the libraries it loads, so the check that the
-#    vLLM layer changes none of them stays exact (CI 12-02: in the vLLM step it tripped that check).
+# 1. System packages from the Ubuntu archive only (add_packages.sh) and the SSH server (add_openssh.sh). Done before
+#    strata records the libraries it loads, so the check that the Agents layer changes none of them stays exact.
+#    add_packages.sh, add_openssh.sh, add_agents.sh, fetch.py and the npm-* files are the same files as in
+#    images/agents-cpu (tools/release.py sends one image folder as the build context, so they cannot be shared);
+#    tools/check_agents_shared.py fails the PR check when the two copies differ.
 COPY add_packages.sh add_openssh.sh /tmp/rc/
-RUN sh /tmp/rc/add_packages.sh python3-venv python3-dev git ripgrep xz-utils ca-certificates curl libdw1t64 && \
+RUN sh /tmp/rc/add_packages.sh python3-venv git ripgrep xz-utils ca-certificates curl && \
     sh /tmp/rc/add_openssh.sh && \
     rm -rf /tmp/rc
 
@@ -38,7 +39,7 @@ RUN sh /tmp/rc/add_packages.sh python3-venv python3-dev git ripgrep xz-utils ca-
 #    from git; the sha is checked again in add_strata.sh. Bundle b0-1x-v3.6.2 (fork tag b0-1x-v3.6.2, the production
 #    bundle on 12-01); its serving folder is b0/v3.6. Written without a registry, like FROM: tools/release.py points
 #    `rc-artifacts/...` at our Harbor at build time (repo README: "Build inputs from Harbor").
-#    add_strata.sh records the libraries the engine resolves in /opt/b0/libs.before, before anything for vLLM.
+#    add_strata.sh records the libraries the engine resolves in /opt/b0/libs.before, before the Agents layer.
 ARG STRATA_BUNDLE_VERSION=v3.6
 ARG STRATA_BUNDLE_SHA256=92e7fc9fee5a4c17b4bbc008d90de6341713d0d980e24e2f222c38d05a39911e
 COPY --from=rc-artifacts/strata-bundle@sha256:3c50a25796a2b203bd7f9d9cc8ce899cfc90b9b4342c9129f716673edaf87233 /bundle/context.tgz /tmp/strata/context.tgz
@@ -82,22 +83,13 @@ RUN echo "${GGUF_PY_SHA256}  /tmp/rc/gguf-py.tar" | sha256sum -c - && \
 
 # pip: PIP_DEFAULT_TIMEOUT/PIP_RETRIES on each pip step, for this build only (not ENV): the PyPI mirror stalled for more than
 #    pip's 15 s on 12-02 (CI: ReadTimeoutError from mirrors.aliyun.com).
-# 3. vLLM 0.33.0 in its own venv /opt/vllm (add_vllm.sh): vLLM's ROCm 7.2 wheels (vllm-wheels.txt, sha256-checked) and
-#    its pinned PyPI dependencies (requirements-vllm.txt), all --no-deps; the RDNA3 attention default of images/vllm.
-#    rc_vllm_defaults.py/.pth are byte-identical copies of that image's (its docstring names the copies). Keep them
-#    identical: a change to the attention default there belongs here too, and `diff` is the check.
-#    Set VLLM_WHEELS_MIRROR to a copy of the wheel folder if wheels.vllm.ai is slow or unreachable from the build cluster.
-ARG VLLM_WHEELS_MIRROR=
-COPY add_packages.sh add_vllm.sh fetch.py vllm-wheels.txt requirements-vllm.txt rc_vllm_defaults.py rc_vllm_defaults.pth /tmp/rc/
-RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL:-$PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_vllm.sh && rm -rf /tmp/rc
-
-# 4. The harnesses and the supervisor (add_agents.sh). Versions as Radeon-Cloud-Agents deploy/direct/render.py VERSIONS.
+# 3. The harnesses and the supervisor (add_agents.sh). Versions as Radeon-Cloud-Agents deploy/direct/render.py VERSIONS.
 #    The supervisor artifact is built in Radeon-Cloud-Agents (deploy/artifact/build.py: src/radeon_agents, web/ and the
 #    Python lock of one commit, as one tar with a fixed sha256) and pushed to Harbor as rc-artifacts/agents-supervisor.
 #    Current: agents-supervisor:0.1.0-3c3aed3 (Radeon-Cloud-Agents commit 3c3aed3). To update, rebuild the artifact from the
 #    new commit, push it the same way, and change the digest and SUPERVISOR_SHA256 together.
-ARG CLAUDE_VERSION=2.1.329
-ARG CODEX_VERSION=0.171.0
+ARG CLAUDE_VERSION=2.1.336
+ARG CODEX_VERSION=0.174.0
 ARG OPENCODE_VERSION=1.19.6
 ARG DSH_VERSION=0.2.2-rc.5
 ARG NODE_VERSION=24.11.1
@@ -108,14 +100,21 @@ ARG SUPERVISOR_SHA256=ad5d6e67ced14db18f810c3c6af32a6252267744d847e4467daf2ebda5
 COPY --from=rc-artifacts/agents-supervisor@sha256:e5905912c8f9d7a7aed38e7a99cd8f38378fefadc882bc8243913b6542619637 /artifact/supervisor.tar /tmp/rc/supervisor.tar
 COPY add_agents.sh fetch.py npm-agents.package.json npm-agents.package-lock.json npm-dsh.package.json npm-dsh.package-lock.json /tmp/rc/
 RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL:-$PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_agents.sh && rm -rf /tmp/rc
+#    strata is unchanged by the Agents layer: the same libraries, the same files as add_strata.sh recorded.
+RUN ldd /opt/b0/current/bin/strata | awk '$2 == "=>" && $3 ~ /^\// {print $1, $3}' | while read -r name path; do \
+      echo "$name $(readlink -f "$path") $(sha256sum "$(readlink -f "$path")" | cut -d' ' -f1)"; done > /tmp/libs.after && \
+    diff /opt/b0/libs.before /tmp/libs.after && rm -f /tmp/libs.after && \
+    echo "strata's libraries unchanged ($(wc -l < /opt/b0/libs.before) libraries, paths and sha256)"
 
-# Runtime settings. No LD_LIBRARY_PATH: both engines load ROCm 7.2.1 from /opt/rocm through the system loader.
+# Runtime settings. No LD_LIBRARY_PATH: the engine loads ROCm 7.2.1 from /opt/rocm through the system loader.
 # AGENTS_SSH_PORT: the supervisor's sshd listens on 2222; the Agents side maps its Service port 22 to it.
 # B0_APP/B0_PY: where the supervisor and /opt/b0/current/run.sh find Strata's server and its Python. The per-launch
-# settings are not ENV here: the supervisor passes B0_MODEL, B0_HOST=127.0.0.1, B0_PORT and B0_LOG itself
-# (Radeon-Cloud-Agents supervisor/model.py strata_launch). No STRATA_ALLOWED_HOSTS either, unlike images/strata-qwen38,
-# which needs it because jupyter-server-proxy forwards the instance's public Host: here the only client is the
-# supervisor's own loopback request, so the Host is the loopback literal the server already accepts (s-041, 12-02).
+# settings are not ENV here: the supervisor passes B0_MODEL, B0_HOST, B0_PORT and B0_LOG itself, and starts run.sh from
+# its own copy of /opt/b0/current with the slots and context of the Agents catalog written in
+# (Radeon-Cloud-Agents supervisor/strata_serve.py; /opt/b0 itself is never changed). No STRATA_ALLOWED_HOSTS, unlike
+# images/strata-qwen38, which needs it because jupyter-server-proxy forwards the instance's public Host: in an agent's
+# pod the only client is the supervisor's own loopback request, so the Host is the loopback literal the server already
+# accepts (s-041, 12-02).
 ENV PATH=/opt/agents/bin:${PATH} \
     AGENTS_SSH_PORT=2222 \
     B0_APP=/opt/strata/control B0_PY=/opt/strata/venv/bin/python STRATA_GGUF_PY=/opt/strata/gguf-py \

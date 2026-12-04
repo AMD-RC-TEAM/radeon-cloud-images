@@ -1,0 +1,8 @@
+# Release settings for this image (read by tools/release.py and tools/upstream_check.py).
+name: agents-cpu
+rc_repo: rc/agents-cpu
+catalog_row: "Radeon Cloud Agents (no model)"   # label only: not a notebook catalog image; Agents chooses releases in /agents-admin
+smoke: agents-cpu
+upstream:
+  # Stay on Ubuntu 24.04: the supervisor's Python lock is made for its Python 3.12 (as images/agents-qwen38-flash-next).
+  tag_regex: '^24\.04$'
