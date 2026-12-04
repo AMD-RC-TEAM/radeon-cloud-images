@@ -9,7 +9,7 @@ ARG PIP_INDEX_URL
 ARG STRATA_TGZ_SHA256=8502a8e13a75c6b817fea9328e5190eb1a7c3665b83fc371a6eca473a093d31b
 
 COPY --from=rc-artifacts/strata-tf-bundle@sha256:f9f36734d230f4feab981095f8fdde1491e57c6a80226ca4bed540ac5ec35311 /bundle/strata.tgz /tmp/rc/strata.tgz
-COPY tf-serve stage_config.py config.template.json /tmp/rc/
+COPY tf-serve stage_config.py config.template.json requirements-extra.txt /tmp/rc/
 RUN sed -i -e "s@//[a-z.]*archive.ubuntu.com@//${APT_MIRROR}@g" -e "s@//security.ubuntu.com@//${APT_MIRROR}@g" \
         /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true; \
     DEBIAN_FRONTEND=noninteractive apt-get update && \
@@ -20,7 +20,8 @@ RUN sed -i -e "s@//[a-z.]*archive.ubuntu.com@//${APT_MIRROR}@g" -e "s@//security
     mkdir -p /opt/strata && tar -xzf /tmp/rc/strata.tgz -C /opt/strata build/strata control && \
     chown -R root:root /opt/strata && chmod -R a+rX,go-w /opt/strata && \
     python3 -m venv /opt/strata/venv && \
-    /opt/strata/venv/bin/pip install --no-cache-dir -r /opt/strata/control/requirements.txt && \
+    /opt/strata/venv/bin/pip install --no-cache-dir -r /opt/strata/control/requirements.txt -r /tmp/rc/requirements-extra.txt && \
+    /opt/strata/venv/bin/pip check && \
     install -m 0755 /tmp/rc/tf-serve /usr/local/bin/tf-serve && \
     install -m 0644 /tmp/rc/stage_config.py /opt/strata/stage_config.py && \
     install -m 0644 /tmp/rc/config.template.json /opt/strata/config.template.json && \

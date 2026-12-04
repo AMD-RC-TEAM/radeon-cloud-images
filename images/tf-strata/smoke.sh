@@ -9,6 +9,8 @@ cat /opt/strata/VERSION
 ! ldd /opt/strata/build/strata | grep "not found"
 v=$(/opt/strata/build/strata --version 2>&1) || { echo "$v" | head -5 || true; echo "FAIL: strata --version exited non-zero"; exit 1; }
 echo "$v" | head -2; grep -q '^strata ' <<<"$v" || { echo "FAIL: unexpected strata --version output"; exit 1; }
+# strict json_schema is only enforced when jsonschema imports under the server's interpreter
+python3 -I -c 'import jsonschema, referencing; from jsonschema import Draft202012Validator as V; V({"type":"object","properties":{"age":{"type":"integer"}}}).validate({"age":72}); assert not V({"properties":{"age":{"type":"integer"}}}).is_valid({"age":"72"}); print("jsonschema", jsonschema.__version__ if hasattr(jsonschema,"__version__") else "ok")'
 nobody() { setpriv --reuid=65534 --regid=65534 --clear-groups "$@"; }
 
 # tf-serve refusals (the checks that run before the engine starts)
