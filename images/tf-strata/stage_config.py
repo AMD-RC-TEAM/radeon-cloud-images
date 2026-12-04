@@ -9,6 +9,7 @@ mib = os.environ.get("STRATA_CONV_CACHE_MIB", "").strip()
 if mib:
     assert mib.isdigit(), f"STRATA_CONV_CACHE_MIB must be a whole number of MiB, not {mib!r}"
     cfg["args"][cfg["args"].index("--conversation-cache-mib") + 1] = mib
+cfg["log"] = os.path.join(os.path.dirname(os.path.abspath(out)), "engine.log")   # tf-serve echoes it to stdout
 assert "@" not in json.dumps(cfg["args"]) + cfg["tokenizer"], "unreplaced placeholder"
 with open(out, "w") as f:
     json.dump(cfg, f, indent=1)

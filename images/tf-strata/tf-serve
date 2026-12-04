@@ -22,5 +22,8 @@ echo "$STRATA_STAGE_SUMS_SHA256  $sums" | sha256sum -c --quiet - || { echo "tf-s
 (cd "$STRATA_STAGE" && sha256sum -c --quiet SHA256SUMS) || { echo "tf-serve: staged Strata files differ from SHA256SUMS" >&2; exit 1; }
 mkdir -p "$STRATA_RUN_DIR" "${TMPDIR:-/tmp}"
 python3 -I /opt/strata/stage_config.py /opt/strata/config.template.json "$STRATA_RUN_DIR/config.json" "$STRATA_STAGE" "$MODEL"
+# The engine's own output goes to $STRATA_RUN_DIR/engine.log (the server reads it back); echo it to stdout too, so
+# `kubectl logs` shows engine errors. The follower is a child of the server after exec and ends with the container.
+touch "$STRATA_RUN_DIR/engine.log" && tail -n 0 -F "$STRATA_RUN_DIR/engine.log" 2>/dev/null | sed -u 's/^/[engine] /' &
 cd /opt/strata/control
 exec python3 -s serve/server.py --engine strata --config "$STRATA_RUN_DIR/config.json" --host 0.0.0.0 --port "$STRATA_PORT" --offline "$@"
