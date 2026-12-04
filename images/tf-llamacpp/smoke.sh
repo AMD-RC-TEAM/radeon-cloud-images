@@ -1,0 +1,24 @@
+#!/bin/bash
+# tf-llamacpp: llama-server built for gfx1100 starts through tf-serve on a small public GGUF (the real model is mounted
+# in production), answers /health, lists the alias in /v1/models, serves one chat completion and exposes /metrics.
+set -euo pipefail
+grep -m1 -E 'gfx1100' <<<"$(rocminfo)"
+echo "llama.cpp $(cat /opt/llama.cpp/COMMIT)"; llama-server --version 2>&1 | head -2
+G=/hf-cache/tf-llamacpp/qwen2.5-0.5b-instruct-q4_k_m.gguf
+for i in 1 2 3; do [ -s "$G" ] && break; mkdir -p "$(dirname "$G")"
+  timeout 600 python3 -c 'import shutil,sys; from urllib.request import urlopen
+u=sys.argv[2]+"/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+with urlopen(u, timeout=120) as r, open(sys.argv[1]+".part","wb") as f: shutil.copyfileobj(r,f)' "$G" "${HF_ENDPOINT:-https://hf-mirror.com}" && mv "$G.part" "$G" || sleep 10; done
+[ -s "$G" ] || { echo "FAIL: could not download the smoke model"; exit 1; }
+MODEL=$G MODEL_ALIAS=smoke LLAMA_PORT=8000 LLAMA_CTX=4096 LLAMA_PARALLEL=1 tf-serve > /tmp/server.log 2>&1 &
+P=$!
+for i in $(seq 1 120); do curl -sf http://127.0.0.1:8000/health >/dev/null && break; kill -0 $P 2>/dev/null || break; sleep 2; done
+curl -sf http://127.0.0.1:8000/health >/dev/null || { tail -40 /tmp/server.log; echo "FAIL: llama-server did not become ready"; exit 1; }
+grep -E "offloaded|ROCm|gfx1100" /tmp/server.log | head -4 || true
+curl -sf http://127.0.0.1:8000/v1/models | grep -q '"smoke"' || { echo "FAIL: alias not in /v1/models"; exit 1; }
+out=$(curl -sf http://127.0.0.1:8000/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"model":"smoke","messages":[{"role":"user","content":"Say hello in one word."}],"max_tokens":16}')
+python3 -c 'import json,sys; d=json.loads(sys.argv[1]); c=d["choices"][0]["message"]["content"]; print("completion:", c.strip()[:60]); assert c.strip()' "$out"
+curl -sf http://127.0.0.1:8000/metrics | grep -q '^llamacpp:' || { echo "FAIL: no /metrics"; exit 1; }
+kill $P
+echo "SMOKE PASS"
