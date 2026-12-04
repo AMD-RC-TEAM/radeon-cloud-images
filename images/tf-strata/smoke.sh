@@ -17,10 +17,11 @@ S=/tmp/stage; rm -rf $S; mkdir -p $S/pack/tokenizer $S/mtp-rt; echo a > $S/pack/
 pin=$(sha256sum $S/SHA256SUMS | cut -d' ' -f1)
 expect_fail() { local want=$1; shift; out=$(nobody env "$@" STRATA_RUN_DIR=/tmp/run1 tf-serve 2>&1) && { echo "FAIL: tf-serve started ($want)"; exit 1; }
   grep -q "$want" <<<"$out" || { echo "$out"; echo "FAIL: expected '$want'"; exit 1; }; echo "refused: $want"; }
+expect_fail "not the pinned GGUF" MODEL=$M STRATA_STAGE=$S STRATA_STAGE_SUMS_SHA256=$pin
 expect_fail "model file not found" MODEL=/nonexistent STRATA_STAGE=$S STRATA_STAGE_SUMS_SHA256=$pin
-expect_fail "not the pinned one" MODEL=$M STRATA_STAGE=$S STRATA_STAGE_SUMS_SHA256=0000
+expect_fail "not the pinned one" STRATA_MODEL_SIZE= STRATA_MODEL_HEAD_SHA256= MODEL=$M STRATA_STAGE=$S STRATA_STAGE_SUMS_SHA256=0000
 echo changed > $S/pack/x
-expect_fail "differ from SHA256SUMS" MODEL=$M STRATA_STAGE=$S STRATA_STAGE_SUMS_SHA256=$pin
+expect_fail "differ from SHA256SUMS" STRATA_MODEL_SIZE= STRATA_MODEL_HEAD_SHA256= MODEL=$M STRATA_STAGE=$S STRATA_STAGE_SUMS_SHA256=$pin
 
 # config templating, written as uid 65534 into the run dir
 mkdir -p /tmp/run2 && chown 65534:65534 /tmp/run2
