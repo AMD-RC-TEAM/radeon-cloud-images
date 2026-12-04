@@ -31,7 +31,7 @@ import json; c = json.load(open("/tmp/run2/config.json")); a = c["args"]
 v = lambda k: a[a.index(k) + 1]
 assert c["model_name"] == "Qwen4-35B-A3B-Radeon" and c["exe"] == "/opt/strata/build/strata", c
 assert v("--native") == "/models/x/m.gguf" and v("--pack") == "/models/x/stage/pack" and v("--mtp") == "/models/x/stage/mtp-rt"
-assert v("--conversation-cache-mib") == "24576"
+assert v("--conversation-cache-mib") == "24576" and c["answer_room"] is False
 assert v("--max-context") == "131072" and c["tokenizer"] == "/models/x/stage/pack/tokenizer" and c["drafting"] == "mtp"
 print("config OK:", len(c["env"]), "env keys,", len(a), "args")
 PY

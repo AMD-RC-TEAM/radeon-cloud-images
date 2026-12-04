@@ -146,5 +146,6 @@
   "--mtp",
   "@STAGE@/mtp-rt",
   "--batch-mtp"
- ]
+ ],
+ "answer_room": false
 }
