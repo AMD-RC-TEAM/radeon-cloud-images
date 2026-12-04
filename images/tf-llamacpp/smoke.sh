@@ -3,7 +3,7 @@
 # in production), answers /health, lists the alias in /v1/models, serves one chat completion and exposes /metrics.
 set -euo pipefail
 grep -m1 -E 'gfx1100' <<<"$(rocminfo)"
-echo "llama.cpp $(cat /opt/llama.cpp/COMMIT)"; llama-server --version 2>&1 | head -2
+echo "llama.cpp $(cat /opt/llama.cpp/COMMIT)"; llama-server --version > /tmp/version.txt 2>&1 || true; head -2 /tmp/version.txt
 G=/hf-cache/tf-llamacpp/qwen2.5-0.5b-instruct-q4_k_m.gguf
 for i in 1 2 3; do [ -s "$G" ] && break; mkdir -p "$(dirname "$G")"
   timeout 600 python3 -c 'import shutil,sys; from urllib.request import urlopen
@@ -15,7 +15,7 @@ P=$!
 for i in $(seq 1 120); do curl -sf http://127.0.0.1:8000/health >/dev/null && break; kill -0 $P 2>/dev/null || break; sleep 2; done
 curl -sf http://127.0.0.1:8000/health >/dev/null || { tail -40 /tmp/server.log; echo "FAIL: llama-server did not become ready"; exit 1; }
 # -ngl is left at llama.cpp's default ("auto", fit to free VRAM, as validated): require every layer on the GPU.
-off=$(grep -oE 'offloaded [0-9]+/[0-9]+ layers to GPU' /tmp/server.log | tail -1)
+off=$(grep -oE 'offloaded [0-9]+/[0-9]+ layers to GPU' /tmp/server.log | tail -1 || true)
 echo "${off:-no offload line}"
 n=$(echo "$off" | grep -oE '[0-9]+/[0-9]+'); [ -n "$n" ] && [ "${n%/*}" = "${n#*/}" ] || { grep -iE "offload|layers" /tmp/server.log | head -5; echo "FAIL: not all layers offloaded to the GPU"; exit 1; }
 curl -sf http://127.0.0.1:8000/v1/models | grep -q '"smoke"' || { echo "FAIL: alias not in /v1/models"; exit 1; }
