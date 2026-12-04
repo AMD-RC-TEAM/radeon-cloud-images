@@ -297,7 +297,7 @@ def _smoke_in(ns, m, candidate):
                "metadata": {"labels": job_labels("smoke")}, "spec": {
                "restartPolicy": "Never", "automountServiceAccountToken": False,
                "nodeSelector": {"amd-oneclick.io/workload-ci": "enabled"},
-               "containers": [{"name": "smoke", "image": candidate, "command": ["/bin/bash", "-c", smoke_command(m)],
+               "containers": [{"name": "smoke", "image": candidate, "command": ["/bin/sh", "-c", smoke_command(m)],
                                "env": [{"name": "SMOKE_MODEL_DIR", "value": "/models/Qwen2.5-0.5B-Instruct"},
                                        {"name": "HF_ENDPOINT", "value": HF_ENDPOINT},
                                        # Persistent HF cache on the CI node (seeded with Qwen3-8B and the SD1.5 fp16
@@ -350,7 +350,9 @@ VERSIONS_AFTER_SMOKE = ("/bin/bash -c '. /smoke/smoke_lib.sh && ssh_keeps_image_
                         " && { python3 /smoke/versions_probe.py || echo 'RC-VERSIONS {}'; }")
 # Images that users never open as a notebook (image.yaml `notebook: false`, e.g. nginx for the platform's gateways) have
 # no sshd, so the shared SSH-environment check is skipped for them; their own smoke.sh and the versions probe still run.
-SMOKE_NON_NOTEBOOK = ("/bin/bash /smoke/smoke.sh && { python3 /smoke/versions_probe.py 2>/dev/null || echo 'RC-VERSIONS {}'; }")
+# They may also lack bash (alpine), so smoke.sh runs under bash when the image has it, else under sh.
+SMOKE_NON_NOTEBOOK = ("{ if command -v bash >/dev/null; then bash /smoke/smoke.sh; else sh /smoke/smoke.sh; fi; }"
+                      " && { python3 /smoke/versions_probe.py 2>/dev/null || echo 'RC-VERSIONS {}'; }")
 
 
 def smoke_command(m):
