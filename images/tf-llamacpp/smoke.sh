@@ -19,6 +19,11 @@ curl -sf http://127.0.0.1:8000/v1/models | grep -q '"smoke"' || { echo "FAIL: al
 out=$(curl -sf http://127.0.0.1:8000/v1/chat/completions -H 'Content-Type: application/json' \
   -d '{"model":"smoke","messages":[{"role":"user","content":"Say hello in one word."}],"max_tokens":16}')
 python3 -c 'import json,sys; d=json.loads(sys.argv[1]); c=d["choices"][0]["message"]["content"]; print("completion:", c.strip()[:60]); assert c.strip()' "$out"
+# The patched path (chat_template_kwargs reasoning_effort "off") must not fail; its Qwen4 effect is checked with the real model.
+curl -sf http://127.0.0.1:8000/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"model":"smoke","messages":[{"role":"user","content":"2+2?"}],"max_tokens":16,"chat_template_kwargs":{"reasoning_effort":"off"}}' >/dev/null \
+  || { echo "FAIL: chat_template_kwargs reasoning_effort off was rejected"; exit 1; }
+echo "kwargs reasoning_effort off: HTTP 200"
 curl -sf http://127.0.0.1:8000/metrics | grep -q '^llamacpp:' || { echo "FAIL: no /metrics"; exit 1; }
 kill $P
 echo "SMOKE PASS"
