@@ -17,7 +17,7 @@ curl -sf http://127.0.0.1:8000/health >/dev/null || { tail -40 /tmp/server.log; 
 # -ngl is left at llama.cpp's default ("auto", fit to free VRAM, as validated): require every layer on the GPU.
 off=$(grep -oE 'offloaded [0-9]+/[0-9]+ layers to GPU' /tmp/server.log | tail -1 || true)
 echo "${off:-no offload line}"
-n=$(echo "$off" | grep -oE '[0-9]+/[0-9]+'); [ -n "$n" ] && [ "${n%/*}" = "${n#*/}" ] || { grep -iE "offload|layers" /tmp/server.log | head -5; echo "FAIL: not all layers offloaded to the GPU"; exit 1; }
+n=$(echo "$off" | grep -oE '[0-9]+/[0-9]+' || true); [ -n "$n" ] && [ "${n%/*}" = "${n#*/}" ] || { grep -iE "offload|layers" /tmp/server.log | head -5; echo "FAIL: not all layers offloaded to the GPU"; exit 1; }
 curl -sf http://127.0.0.1:8000/v1/models | grep -q '"smoke"' || { echo "FAIL: alias not in /v1/models"; exit 1; }
 out=$(curl -sf http://127.0.0.1:8000/v1/chat/completions -H 'Content-Type: application/json' \
   -d '{"model":"smoke","messages":[{"role":"user","content":"Say hello in one word."}],"max_tokens":16}')
