@@ -14,7 +14,10 @@ MODEL=$G MODEL_ALIAS=smoke LLAMA_PORT=8000 LLAMA_CTX=4096 LLAMA_PARALLEL=1 tf-se
 P=$!
 for i in $(seq 1 120); do curl -sf http://127.0.0.1:8000/health >/dev/null && break; kill -0 $P 2>/dev/null || break; sleep 2; done
 curl -sf http://127.0.0.1:8000/health >/dev/null || { tail -40 /tmp/server.log; echo "FAIL: llama-server did not become ready"; exit 1; }
-grep -E "offloaded|ROCm|gfx1100" /tmp/server.log | head -4 || true
+# -ngl is left at llama.cpp's default ("auto", fit to free VRAM, as validated): require every layer on the GPU.
+off=$(grep -oE 'offloaded [0-9]+/[0-9]+ layers to GPU' /tmp/server.log | tail -1)
+echo "${off:-no offload line}"
+n=$(echo "$off" | grep -oE '[0-9]+/[0-9]+'); [ -n "$n" ] && [ "${n%/*}" = "${n#*/}" ] || { grep -iE "offload|layers" /tmp/server.log | head -5; echo "FAIL: not all layers offloaded to the GPU"; exit 1; }
 curl -sf http://127.0.0.1:8000/v1/models | grep -q '"smoke"' || { echo "FAIL: alias not in /v1/models"; exit 1; }
 out=$(curl -sf http://127.0.0.1:8000/v1/chat/completions -H 'Content-Type: application/json' \
   -d '{"model":"smoke","messages":[{"role":"user","content":"Say hello in one word."}],"max_tokens":16}')
