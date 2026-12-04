@@ -33,6 +33,6 @@ ENV PATH=/opt/strata/venv/bin:/opt/rocm/bin:${PATH} \
     MODEL=/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q8_0.gguf \
     STRATA_STAGE=/models/qwen4-35b-a3b/strata-stage-16a96389c \
     STRATA_STAGE_SUMS_SHA256=1bf4e7c020fa30c45e0edc5aec277b2e1cf57d838d09dcd460d4b048fbbcc246 \
-    STRATA_RUN_DIR=/tmp/strata STRATA_PORT=8000
+    STRATA_RUN_DIR=/tmp/strata STRATA_PORT=8000 STRATA_CONV_CACHE_MIB=24576
 EXPOSE 8000
 CMD ["tf-serve"]
