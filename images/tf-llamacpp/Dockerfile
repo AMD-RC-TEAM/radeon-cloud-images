@@ -29,7 +29,7 @@ RUN sed -i -e "s@//[a-z.]*archive.ubuntu.com@//${APT_MIRROR}@g" -e "s@//security
 ENV PATH=/opt/llama.cpp/bin:${PATH} \
     LD_LIBRARY_PATH=/opt/llama.cpp/lib:${LD_LIBRARY_PATH} \
     HSA_DISABLE_COREDUMP_ON_EXCEPTION=1 \
-    MODEL=/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q4_K_M.gguf \
+    MODEL=/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q8_0.gguf \
     MODEL_ALIAS=Qwen4-35B-A3B \
     LLAMA_PORT=8000 \
     LLAMA_CTX=131072 \
