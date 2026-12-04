@@ -4,6 +4,7 @@
 #   with a SHA256SUMS file whose own sha256 must equal STRATA_STAGE_SUMS_SHA256), STRATA_RUN_DIR (writable, default /tmp/strata: the server
 #   writes <config>.shared-settings.json next to the config), STRATA_PORT,
 #   STRATA_CONV_CACHE_MIB (host-RAM conversation cache, default 24576). Extra arguments go to serve/server.py.
+# --offline: no remote image fetches and no MCP/tool subprocesses (a text model behind the Token Factory router).
 # Refuses to start if any staged file differs from the pinned sums. Readiness: GET /health; /v1/models lists the alias.
 set -eu
 ulimit -c 0
@@ -22,4 +23,4 @@ echo "$STRATA_STAGE_SUMS_SHA256  $sums" | sha256sum -c --quiet - || { echo "tf-s
 mkdir -p "$STRATA_RUN_DIR" "${TMPDIR:-/tmp}"
 python3 -I /opt/strata/stage_config.py /opt/strata/config.template.json "$STRATA_RUN_DIR/config.json" "$STRATA_STAGE" "$MODEL"
 cd /opt/strata/control
-exec python3 -s serve/server.py --engine strata --config "$STRATA_RUN_DIR/config.json" --host 0.0.0.0 --port "$STRATA_PORT" "$@"
+exec python3 -s serve/server.py --engine strata --config "$STRATA_RUN_DIR/config.json" --host 0.0.0.0 --port "$STRATA_PORT" --offline "$@"
