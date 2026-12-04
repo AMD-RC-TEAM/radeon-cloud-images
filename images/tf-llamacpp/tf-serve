@@ -1,0 +1,9 @@
+#!/bin/sh
+# Start llama-server with the Token Factory serving flags (radeon-engine5 spec v0). Settings come from the environment:
+#   MODEL (GGUF path, mounted read-only), MODEL_ALIAS, LLAMA_PORT, LLAMA_CTX, LLAMA_PARALLEL; extra arguments are passed on.
+# -ngl is deliberately not set (llama.cpp's default offload). Readiness: GET /health; /v1/models lists MODEL_ALIAS.
+set -eu
+ulimit -c 0
+[ -r "$MODEL" ] || { echo "tf-serve: model file not found or not readable: $MODEL" >&2; exit 1; }
+exec llama-server -m "$MODEL" --host 0.0.0.0 --port "$LLAMA_PORT" --alias "$MODEL_ALIAS" \
+    -c "$LLAMA_CTX" -np "$LLAMA_PARALLEL" -kvu -fa on --jinja --reasoning-format deepseek --metrics --no-webui "$@"

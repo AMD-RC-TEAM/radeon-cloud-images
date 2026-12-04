@@ -1,0 +1,19 @@
+--- a/tools/server/server-common.cpp
++++ b/tools/server/server-common.cpp
+@@ -1650,6 +1650,16 @@
+         throw std::invalid_argument("invalid type for \"enable_thinking\" (expected boolean, got string)");
+     }
+ 
++    // reasoning_effort "off"/"none" passed in chat_template_kwargs (the style several model cards document) must also turn
++    // thinking off; otherwise the server default enable_thinking=true reaches the template and templates that reject the
++    // combination (e.g. Qwen4) raise -> HTTP 500. An explicit enable_thinking kwarg still wins.
++    if (enable_thinking_kwarg.empty()) {
++        const auto kw_effort = json_value(inputs.chat_template_kwargs, "reasoning_effort", std::string(""));
++        if (kw_effort == "\"off\"" || kw_effort == "\"none\"") {
++            inputs.enable_thinking = false;
++        }
++    }
++
+     // Parse the OAI "reasoning_effort" field; "none" (or "off") disables reasoning.
+     if (body.contains("reasoning_effort")) {
+         auto reasoning_effort = json_value(body, "reasoning_effort", std::string(""));
