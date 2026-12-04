@@ -1,0 +1,13 @@
+#!/bin/sh
+# infra-archive: the archive tools run (a round trip through tar | zstd | gpg and back), and no network client is present.
+set -eu
+python3 -c 'import hashlib, json, tarfile; print("python3", __import__("sys").version.split()[0])'
+zstd --version; gpg --version | head -1; tar --version | head -1; sha256sum --version | head -1
+for t in curl wget nc ssh scp rsync telnet ftpget; do ! command -v "$t" >/dev/null || { echo "FAIL: $t is present"; exit 1; }; done
+d=$(mktemp -d); cd "$d"; export GNUPGHOME="$d/gnupg"; mkdir -m 700 "$GNUPGHOME"; mkdir src; head -c 1048576 /dev/urandom > src/blob; echo hello > src/note
+printf 'smoke-passphrase' > pw
+tar -cf - src | zstd -q -3 | gpg --batch --yes --pinentry-mode loopback --passphrase-file pw --symmetric --cipher-algo AES256 -o a.tar.zst.gpg
+mkdir out; gpg --batch --pinentry-mode loopback --passphrase-file pw -d a.tar.zst.gpg 2>/dev/null | zstd -dq | tar -xf - -C out --strip-components=1
+cmp src/blob out/blob && cmp src/note out/note
+echo "round trip ok ($(stat -c %s a.tar.zst.gpg) B encrypted)"
+echo "SMOKE PASS"
