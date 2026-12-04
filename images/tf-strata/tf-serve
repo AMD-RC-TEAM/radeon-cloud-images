@@ -1,0 +1,17 @@
+#!/bin/sh
+# Start the Strata server with radeon-engine5's armC config for Qwen4-35B-A3B. Settings from the environment:
+#   MODEL (Q8_0 GGUF, mounted read-only), STRATA_STAGE (the derived pack/, expert profile and mtp-rt/, mounted read-only,
+#   with a SHA256SUMS file whose own sha256 must equal STRATA_STAGE_SUMS_SHA256), STRATA_RUN_DIR (writable, default /tmp/strata: the server
+#   writes <config>.shared-settings.json next to the config), STRATA_PORT. Extra arguments go to serve/server.py.
+# Refuses to start if any staged file differs from the pinned sums. Readiness: GET /health; /v1/models lists the alias.
+set -eu
+ulimit -c 0
+[ -r "$MODEL" ] || { echo "tf-serve: model file not found or not readable: $MODEL" >&2; exit 1; }
+sums="$STRATA_STAGE/SHA256SUMS"
+[ -r "$sums" ] || { echo "tf-serve: $sums not found" >&2; exit 1; }
+echo "$STRATA_STAGE_SUMS_SHA256  $sums" | sha256sum -c --quiet - || { echo "tf-serve: SHA256SUMS is not the pinned one" >&2; exit 1; }
+(cd "$STRATA_STAGE" && sha256sum -c --quiet SHA256SUMS) || { echo "tf-serve: staged Strata files differ from SHA256SUMS" >&2; exit 1; }
+mkdir -p "$STRATA_RUN_DIR" "${TMPDIR:-/tmp}"
+python3 -I /opt/strata/stage_config.py /opt/strata/config.template.json "$STRATA_RUN_DIR/config.json" "$STRATA_STAGE" "$MODEL"
+cd /opt/strata/control
+exec python3 -s serve/server.py --engine strata --config "$STRATA_RUN_DIR/config.json" --host 0.0.0.0 --port "$STRATA_PORT" "$@"

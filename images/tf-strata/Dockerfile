@@ -1,0 +1,38 @@
+# Strata OpenAI-compatible server for Token Factory: Qwen4-35B-A3B on the Radeon PRO W7900D (gfx1100), radeon-engine5's
+# serving config "armC" (GR on, MTP depth 1). Infra serving image, not a notebook image; build and gate only until the
+# llama.cpp canary has run clean. The engine is built by radeon-engine5 from the private fork (re5/qwen4-35b @16a96389c)
+# and comes in as a sha-pinned file image; the model and its derived Strata files are mounted read-only (see tf-serve).
+FROM docker.io/rocm/dev-ubuntu-24.04:7.2.4-complete@sha256:92f309c51b52cef8762867848f1529dee821624f23cd5df38455e819538f762f
+
+ARG APT_MIRROR=mirrors.aliyun.com
+ARG PIP_INDEX_URL
+ARG STRATA_TGZ_SHA256=33538bc82e2ed0bee3690c0bb408cb794ace89e65435f44ae286ec60c06dd4fa
+
+COPY --from=rc-artifacts/strata-tf-bundle@sha256:394cad5c3b4f9a115a2858cb2315c6a73f7896580e74ca42c00bc3fc43f47b76 /bundle/strata.tgz /tmp/rc/strata.tgz
+COPY tf-serve stage_config.py config.template.json /tmp/rc/
+RUN sed -i -e "s@//[a-z.]*archive.ubuntu.com@//${APT_MIRROR}@g" -e "s@//security.ubuntu.com@//${APT_MIRROR}@g" \
+        /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true; \
+    DEBIAN_FRONTEND=noninteractive apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        python3-venv curl libelf1 libdrm2 libdrm-amdgpu1 libnuma1 zlib1g libzstd1 && \
+    rm -rf /var/lib/apt/lists/* && \
+    echo "${STRATA_TGZ_SHA256}  /tmp/rc/strata.tgz" | sha256sum -c - && \
+    mkdir -p /opt/strata && tar -xzf /tmp/rc/strata.tgz -C /opt/strata build/strata control && \
+    chown -R root:root /opt/strata && chmod -R a+rX,go-w /opt/strata && \
+    python3 -m venv /opt/strata/venv && \
+    /opt/strata/venv/bin/pip install --no-cache-dir -r /opt/strata/control/requirements.txt && \
+    install -m 0755 /tmp/rc/tf-serve /usr/local/bin/tf-serve && \
+    install -m 0644 /tmp/rc/stage_config.py /opt/strata/stage_config.py && \
+    install -m 0644 /tmp/rc/config.template.json /opt/strata/config.template.json && \
+    echo "re5/qwen4-35b 16a96389c strata.tgz ${STRATA_TGZ_SHA256}" > /opt/strata/VERSION && \
+    rm -rf /tmp/rc && \
+    ! ldd /opt/strata/build/strata | grep "not found"
+
+ENV PATH=/opt/strata/venv/bin:/opt/rocm/bin:${PATH} \
+    HSA_DISABLE_COREDUMP_ON_EXCEPTION=1 TMPDIR=/tmp \
+    MODEL=/models/qwen4-35b-a3b/Qwen4-35B-A3B-Q8_0.gguf \
+    STRATA_STAGE=/models/qwen4-35b-a3b/strata-stage-16a96389c \
+    STRATA_STAGE_SUMS_SHA256=1bf4e7c020fa30c45e0edc5aec277b2e1cf57d838d09dcd460d4b048fbbcc246 \
+    STRATA_RUN_DIR=/tmp/strata STRATA_PORT=8000
+EXPOSE 8000
+CMD ["tf-serve"]
