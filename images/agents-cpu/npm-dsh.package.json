@@ -1,0 +1,8 @@
+{
+  "name": "rc-agents-dsh",
+  "private": true,
+  "description": "DeepSeek Harness at the version of this Agents release (images/agents-cpu and images/agents-qwen38-flash-next, installed with npm ci on Node.js 24).",
+  "dependencies": {
+    "@deepseek-ai/dsh": "0.2.2-rc.5"
+  }
+}
