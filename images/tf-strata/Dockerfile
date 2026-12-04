@@ -1,14 +1,14 @@
 # Strata OpenAI-compatible server for Token Factory: Qwen4-35B-A3B on the Radeon PRO W7900D (gfx1100), radeon-engine5's
 # serving config "armC" (GR on, MTP depth 1). Infra serving image, not a notebook image; build and gate only until the
-# llama.cpp canary has run clean. The engine is built by radeon-engine5 from the private fork (re5/qwen4-35b @fbf0e936d)
+# llama.cpp canary has run clean. The engine is built by radeon-engine5 from the private fork (re5/qwen4-35b @6d4a5126f)
 # and comes in as a sha-pinned file image; the model and its derived Strata files are mounted read-only (see tf-serve).
 FROM docker.io/rocm/dev-ubuntu-24.04:7.2.4-complete@sha256:92f309c51b52cef8762867848f1529dee821624f23cd5df38455e819538f762f
 
 ARG APT_MIRROR=mirrors.aliyun.com
 ARG PIP_INDEX_URL
-ARG STRATA_TGZ_SHA256=22671f2e9a2acf3d78897a478a7479059f27a0999d40129e3681050f1608ee8d
+ARG STRATA_TGZ_SHA256=8502a8e13a75c6b817fea9328e5190eb1a7c3665b83fc371a6eca473a093d31b
 
-COPY --from=rc-artifacts/strata-tf-bundle@sha256:0d0a4b96cc813229e19dfb36b6100f5ed053d0605ef82ac7d7b190481832de0a /bundle/strata.tgz /tmp/rc/strata.tgz
+COPY --from=rc-artifacts/strata-tf-bundle@sha256:f9f36734d230f4feab981095f8fdde1491e57c6a80226ca4bed540ac5ec35311 /bundle/strata.tgz /tmp/rc/strata.tgz
 COPY tf-serve stage_config.py config.template.json /tmp/rc/
 RUN sed -i -e "s@//[a-z.]*archive.ubuntu.com@//${APT_MIRROR}@g" -e "s@//security.ubuntu.com@//${APT_MIRROR}@g" \
         /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true; \
@@ -24,7 +24,7 @@ RUN sed -i -e "s@//[a-z.]*archive.ubuntu.com@//${APT_MIRROR}@g" -e "s@//security
     install -m 0755 /tmp/rc/tf-serve /usr/local/bin/tf-serve && \
     install -m 0644 /tmp/rc/stage_config.py /opt/strata/stage_config.py && \
     install -m 0644 /tmp/rc/config.template.json /opt/strata/config.template.json && \
-    echo "re5/qwen4-35b fbf0e936d strata.tgz ${STRATA_TGZ_SHA256}" > /opt/strata/VERSION && \
+    echo "re5/qwen4-35b 6d4a5126f strata.tgz ${STRATA_TGZ_SHA256}" > /opt/strata/VERSION && \
     rm -rf /tmp/rc && \
     ! ldd /opt/strata/build/strata | grep "not found"
 
