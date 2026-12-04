@@ -10,14 +10,15 @@ for i in 1 2 3; do [ -s "$G" ] && break; mkdir -p "$(dirname "$G")"
 u=sys.argv[2]+"/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
 with urlopen(u, timeout=120) as r, open(sys.argv[1]+".part","wb") as f: shutil.copyfileobj(r,f)' "$G" "${HF_ENDPOINT:-https://hf-mirror.com}" && mv "$G.part" "$G" || sleep 10; done
 [ -s "$G" ] || { echo "FAIL: could not download the smoke model"; exit 1; }
-MODEL=$G MODEL_ALIAS=smoke LLAMA_PORT=8000 LLAMA_CTX=4096 LLAMA_PARALLEL=1 tf-serve > /tmp/server.log 2>&1 &
+MODEL=$G MODEL_ALIAS=smoke LLAMA_PORT=8000 LLAMA_CTX=4096 LLAMA_PARALLEL=1 tf-serve -lv 4 > /tmp/server.log 2>&1 &
 P=$!
 for i in $(seq 1 120); do curl -sf http://127.0.0.1:8000/health >/dev/null && break; kill -0 $P 2>/dev/null || break; sleep 2; done
 curl -sf http://127.0.0.1:8000/health >/dev/null || { tail -40 /tmp/server.log; echo "FAIL: llama-server did not become ready"; exit 1; }
+# -lv 4 above: the load_tensors "offloaded N/M layers" line is below the default verbosity (3).
 # -ngl is left at llama.cpp's default ("auto", fit to free VRAM, as validated): require every layer on the GPU.
 off=$(grep -oE 'offloaded [0-9]+/[0-9]+ layers to GPU' /tmp/server.log | tail -1 || true)
 echo "${off:-no offload line}"
-n=$(echo "$off" | grep -oE '[0-9]+/[0-9]+' || true); [ -n "$n" ] && [ "${n%/*}" = "${n#*/}" ] || { grep -iE "offload|layers" /tmp/server.log | head -5; echo "FAIL: not all layers offloaded to the GPU"; exit 1; }
+n=$(echo "$off" | grep -oE '[0-9]+/[0-9]+' || true); [ -n "$n" ] && [ "${n%/*}" = "${n#*/}" ] || { tail -60 /tmp/server.log || true; echo "FAIL: not all layers offloaded to the GPU"; exit 1; }
 curl -sf http://127.0.0.1:8000/v1/models | grep -q '"smoke"' || { echo "FAIL: alias not in /v1/models"; exit 1; }
 out=$(curl -sf http://127.0.0.1:8000/v1/chat/completions -H 'Content-Type: application/json' \
   -d '{"model":"smoke","messages":[{"role":"user","content":"Say hello in one word."}],"max_tokens":16}')
