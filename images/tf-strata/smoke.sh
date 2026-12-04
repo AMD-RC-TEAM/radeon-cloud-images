@@ -7,7 +7,8 @@ set -euo pipefail
 grep -m1 -E 'gfx1100' <<<"$(rocminfo)"
 cat /opt/strata/VERSION
 ! ldd /opt/strata/build/strata | grep "not found"
-/opt/strata/build/strata --version > /tmp/sv.txt 2>&1 || true; head -3 /tmp/sv.txt; [ -s /tmp/sv.txt ] || { echo "FAIL: strata --version printed nothing"; exit 1; }
+v=$(/opt/strata/build/strata --version 2>&1) || { echo "$v" | head -5 || true; echo "FAIL: strata --version exited non-zero"; exit 1; }
+echo "$v" | head -2; grep -q '^strata ' <<<"$v" || { echo "FAIL: unexpected strata --version output"; exit 1; }
 nobody() { setpriv --reuid=65534 --regid=65534 --clear-groups "$@"; }
 
 # tf-serve refusals (the checks that run before the engine starts)
