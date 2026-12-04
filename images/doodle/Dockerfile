@@ -15,12 +15,16 @@ RUN python3 /tmp/rc/fetch_src.py tar chejh-amd/demos ${DOODLE_COMMIT} /tmp/rc/de
  && mkdir -p /models /cache && chown 10001:10001 /models /cache \
  && rm -rf /tmp/rc /root/.cache
 
- ENV MODELS_DIR=/models DOODLE_GPU=0 PORT=7860 PYTHONUNBUFFERED=1 \
- HF_HOME=/cache/hf TORCH_HOME=/cache/torch XDG_CACHE_HOME=/cache/xdg TRITON_CACHE_DIR=/cache/triton \
- TORCHINDUCTOR_CACHE_DIR=/cache/torchinductor MIOPEN_USER_DB_PATH=/cache/miopen MIOPEN_CUSTOM_CACHE_DIR=/cache/miopen
+ENV MODELS_DIR=/models DOODLE_GPU=0 PORT=7860 PYTHONUNBUFFERED=1 \
+    HF_HOME=/cache/hf TORCH_HOME=/cache/torch XDG_CACHE_HOME=/cache/xdg TRITON_CACHE_DIR=/cache/triton \
+    TORCHINDUCTOR_CACHE_DIR=/cache/torchinductor MIOPEN_USER_DB_PATH=/cache/miopen MIOPEN_CUSTOM_CACHE_DIR=/cache/miopen
 
 # k8s may run the image as a uid with no /etc/passwd entry; getpass.getuser() (torch uses it for cache paths) then reads USER.
 ENV USER=doodle
+
+# Use rocBLAS, not hipBLASLt, for torch matmuls on the W7900D (gfx1100); see images/comfyui/Dockerfile.
+# smoke_lib.sh torch_gemm_floor checks it.
+ENV TORCH_BLAS_PREFER_HIPBLASLT=0
 
 WORKDIR /app
 USER 10001
