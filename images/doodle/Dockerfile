@@ -5,7 +5,7 @@ FROM docker.io/rocm/pytorch:rocm7.14.1_ubuntu24.04_py3.12_pytorch_release_2.12.0
 
 # The build sets this to a PyPI mirror reachable from the build cluster; it is not kept in the image.
 ARG PIP_INDEX_URL
-ARG DOODLE_COMMIT=cff1091c4ff19faf6803a22fdd0532361f0ec85b
+ARG DOODLE_COMMIT=4c75ec4ba578ab2d5eb9389584134521243d90e9
 
 COPY requirements.txt fetch_src.py /tmp/rc/
 RUN python3 /tmp/rc/fetch_src.py tar chejh-amd/demos ${DOODLE_COMMIT} /tmp/rc/demos \
@@ -15,13 +15,12 @@ RUN python3 /tmp/rc/fetch_src.py tar chejh-amd/demos ${DOODLE_COMMIT} /tmp/rc/de
  && mkdir -p /models /cache && chown 10001:10001 /models /cache \
  && rm -rf /tmp/rc /root/.cache
 
-ENV MODELS_DIR=/models DOODLE_GPU=0 PORT=7860 PYTHONUNBUFFERED=1 \
-    HF_HOME=/cache/hf TORCH_HOME=/cache/torch XDG_CACHE_HOME=/cache/xdg TRITON_CACHE_DIR=/cache/triton \
-    MIOPEN_USER_DB_PATH=/cache/miopen MIOPEN_CUSTOM_CACHE_DIR=/cache/miopen
+ ENV MODELS_DIR=/models DOODLE_GPU=0 PORT=7860 PYTHONUNBUFFERED=1 \
+ HF_HOME=/cache/hf TORCH_HOME=/cache/torch XDG_CACHE_HOME=/cache/xdg TRITON_CACHE_DIR=/cache/triton \
+ TORCHINDUCTOR_CACHE_DIR=/cache/torchinductor MIOPEN_USER_DB_PATH=/cache/miopen MIOPEN_CUSTOM_CACHE_DIR=/cache/miopen
 
-# Use rocBLAS, not hipBLASLt, for torch matmuls on the W7900D (gfx1100); see images/comfyui/Dockerfile.
-# smoke_lib.sh torch_gemm_floor checks it.
-ENV TORCH_BLAS_PREFER_HIPBLASLT=0
+# k8s may run the image as a uid with no /etc/passwd entry; getpass.getuser() (torch uses it for cache paths) then reads USER.
+ENV USER=doodle
 
 WORKDIR /app
 USER 10001
