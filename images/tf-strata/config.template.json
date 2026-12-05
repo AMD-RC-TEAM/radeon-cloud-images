@@ -20,7 +20,7 @@
  "fit_max_tokens": true,
  "batch_telemetry": true,
  "replica_cpus": false,
- "drafting": "mtp",
+ "drafting": "dflash2",
  "env": {
   "GPU_MAX_HW_QUEUES": "4",
   "STRATA_AUX_CPUS": "off",
@@ -155,5 +155,8 @@
   "min_p": 0.05,
   "presence_penalty": 0
  },
- "webui": false
+ "webui": false,
+ "dflash2": {
+  "pack": "@DF2@"
+ }
 }

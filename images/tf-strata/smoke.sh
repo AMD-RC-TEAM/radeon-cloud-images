@@ -22,6 +22,9 @@ expect_fail() { local want=$1; shift; out=$(nobody env "$@" STRATA_RUN_DIR=/tmp/
 expect_fail "not the pinned GGUF" MODEL=$M STRATA_STAGE=$S STRATA_STAGE_SUMS_SHA256=$pin
 expect_fail "model file not found" MODEL=/nonexistent STRATA_STAGE=$S STRATA_STAGE_SUMS_SHA256=$pin
 expect_fail "not the pinned one" STRATA_MODEL_SIZE= STRATA_MODEL_HEAD_SHA256= MODEL=$M STRATA_STAGE=$S STRATA_STAGE_SUMS_SHA256=0000
+expect_fail "dflash2 pack not found" STRATA_MODEL_SIZE= STRATA_MODEL_HEAD_SHA256= MODEL=$M STRATA_STAGE=$S STRATA_STAGE_SUMS_SHA256=$pin STRATA_DF2_PACK=/nonexistent
+echo d > /tmp/df2.pack; chmod 644 /tmp/df2.pack
+expect_fail "dflash2 pack is not the pinned one" STRATA_MODEL_SIZE= STRATA_MODEL_HEAD_SHA256= MODEL=$M STRATA_STAGE=$S STRATA_STAGE_SUMS_SHA256=$pin STRATA_DF2_PACK=/tmp/df2.pack
 echo changed > $S/pack/x
 expect_fail "differ from SHA256SUMS" STRATA_MODEL_SIZE= STRATA_MODEL_HEAD_SHA256= MODEL=$M STRATA_STAGE=$S STRATA_STAGE_SUMS_SHA256=$pin
 
@@ -34,7 +37,7 @@ v = lambda k: a[a.index(k) + 1]
 assert c["model_name"] == "Qwen4-35B-A3B-Fast" and c["exe"] == "/opt/strata/build/strata" and c["replica_cpus"] is False and c["env"]["STRATA_PF_SWITCH_MIN_T"] == "1024" and c["webui"] is False, c
 assert v("--native") == "/models/x/m.gguf" and v("--pack") == "/models/x/stage/pack" and v("--mtp") == "/models/x/stage/mtp-rt"
 assert v("--conversation-cache-mib") == "24576" and c["answer_room"] is False and c["sampling"] == {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.05, "presence_penalty": 0} and c["log"] == "/tmp/run2/engine.log"
-assert v("--max-context") == "262144" and v("--spec") == "2" and c["tokenizer"] == "/models/x/stage/pack/tokenizer" and c["drafting"] == "mtp"
+assert v("--max-context") == "262144" and v("--spec") == "2" and c["tokenizer"] == "/models/x/stage/pack/tokenizer" and c["drafting"] == "dflash2" and c["dflash2"]["pack"] == "/models/qwen4-35b-a3b/df2-q8_0.pack"
 print("config OK:", len(c["env"]), "env keys,", len(a), "args")
 PY
 nobody env STRATA_CONV_CACHE_MIB=8192 python3 -I /opt/strata/stage_config.py /opt/strata/config.template.json /tmp/run2/c2.json /s /m.gguf
