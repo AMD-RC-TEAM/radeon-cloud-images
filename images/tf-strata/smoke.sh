@@ -31,7 +31,7 @@ nobody python3 -I /opt/strata/stage_config.py /opt/strata/config.template.json /
 python3 -I - <<'PY'
 import json; c = json.load(open("/tmp/run2/config.json")); a = c["args"]
 v = lambda k: a[a.index(k) + 1]
-assert c["model_name"] == "Qwen4-35B-A3B-Fast" and c["exe"] == "/opt/strata/build/strata" and c["replica_cpus"] is False and c["env"]["STRATA_PF_SWITCH_MIN_T"] == "1024", c
+assert c["model_name"] == "Qwen4-35B-A3B-Fast" and c["exe"] == "/opt/strata/build/strata" and c["replica_cpus"] is False and c["env"]["STRATA_PF_SWITCH_MIN_T"] == "1024" and c["webui"] is False, c
 assert v("--native") == "/models/x/m.gguf" and v("--pack") == "/models/x/stage/pack" and v("--mtp") == "/models/x/stage/mtp-rt"
 assert v("--conversation-cache-mib") == "24576" and c["answer_room"] is False and c["sampling"] == {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.05, "presence_penalty": 0} and c["log"] == "/tmp/run2/engine.log"
 assert v("--max-context") == "262144" and v("--spec") == "2" and c["tokenizer"] == "/models/x/stage/pack/tokenizer" and c["drafting"] == "mtp"
