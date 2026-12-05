@@ -1,14 +1,14 @@
 # Strata OpenAI-compatible server for Token Factory: Qwen4-35B-A3B on the Radeon PRO W7900D (gfx1100), radeon-engine5's
 # serving config "armC" (GR on, MTP depth 1). Infra serving image, not a notebook image; build and gate only until the
-# llama.cpp canary has run clean. The engine is built by radeon-engine5 from the private fork (re5/bundle1 @cd7da75e9; build/strata-numa = radeon-engine4's CPU-slice wrapper)
+# llama.cpp canary has run clean. The engine is built by radeon-engine5 from the private fork (re5/bundle1 @cd7da75e9; build/strata-numa = the CPU-slice wrapper v3.6.3)
 # and comes in as a sha-pinned file image; the model and its derived Strata files are mounted read-only (see tf-serve).
 FROM docker.io/rocm/dev-ubuntu-24.04:7.2.4-complete@sha256:92f309c51b52cef8762867848f1529dee821624f23cd5df38455e819538f762f
 
 ARG APT_MIRROR=mirrors.aliyun.com
 ARG PIP_INDEX_URL
-ARG STRATA_TGZ_SHA256=b44a8d02e1999a049c01a3ac28318ff86eb8ab7cbb1a138da1bf38855885038a
+ARG STRATA_TGZ_SHA256=e10578658dee49fd8a06762fd0ec53c6197d51c4a27dba435df928e88ba5b2b8
 
-COPY --from=rc-artifacts/strata-tf-bundle@sha256:aa0e1d62131e2b28ec16653fd913fdcbb33b2480c69d73a8716825f437c5fd50 /bundle/strata.tgz /tmp/rc/strata.tgz
+COPY --from=rc-artifacts/strata-tf-bundle@sha256:697344d2b2e4a14459d5212470f68dbe1f05222875d8a5724a07851b2a0c2fe1 /bundle/strata.tgz /tmp/rc/strata.tgz
 COPY tf-serve stage_config.py config.template.json requirements-extra.txt /tmp/rc/
 RUN sed -i -e "s@//[a-z.]*archive.ubuntu.com@//${APT_MIRROR}@g" -e "s@//security.ubuntu.com@//${APT_MIRROR}@g" \
         /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true; \
@@ -25,7 +25,7 @@ RUN sed -i -e "s@//[a-z.]*archive.ubuntu.com@//${APT_MIRROR}@g" -e "s@//security
     install -m 0755 /tmp/rc/tf-serve /usr/local/bin/tf-serve && \
     install -m 0644 /tmp/rc/stage_config.py /opt/strata/stage_config.py && \
     install -m 0644 /tmp/rc/config.template.json /opt/strata/config.template.json && \
-    echo "re5/bundle1 cd7da75e9 strata.tgz ${STRATA_TGZ_SHA256}" > /opt/strata/VERSION && \
+    echo "re5/bundle1 cd7da75e9 + strata-numa v3.6.3 strata.tgz ${STRATA_TGZ_SHA256}" > /opt/strata/VERSION && \
     rm -rf /tmp/rc && \
     ! ldd /opt/strata/build/strata | grep "not found"
 
