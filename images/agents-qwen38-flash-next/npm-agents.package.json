@@ -1,0 +1,10 @@
+{
+  "name": "rc-agents-harnesses",
+  "private": true,
+  "description": "Claude Code, Codex and OpenCode at the versions of this Agents release (images/agents-cpu and images/agents-qwen38-flash-next, installed with npm ci).",
+  "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.336",
+    "@openai/codex": "0.174.0",
+    "opencode-ai": "1.19.6"
+  }
+}
