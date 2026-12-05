@@ -34,7 +34,7 @@ v = lambda k: a[a.index(k) + 1]
 assert c["model_name"] == "Qwen4-35B-A3B-Radeon" and c["exe"] == "/opt/strata/build/strata", c
 assert v("--native") == "/models/x/m.gguf" and v("--pack") == "/models/x/stage/pack" and v("--mtp") == "/models/x/stage/mtp-rt"
 assert v("--conversation-cache-mib") == "24576" and c["answer_room"] is False and c["sampling"] == {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.05, "presence_penalty": 0} and c["log"] == "/tmp/run2/engine.log"
-assert v("--max-context") == "131072" and c["tokenizer"] == "/models/x/stage/pack/tokenizer" and c["drafting"] == "mtp"
+assert v("--max-context") == "262144" and v("--spec") == "2" and c["tokenizer"] == "/models/x/stage/pack/tokenizer" and c["drafting"] == "mtp"
 print("config OK:", len(c["env"]), "env keys,", len(a), "args")
 PY
 nobody env STRATA_CONV_CACHE_MIB=8192 python3 -I /opt/strata/stage_config.py /opt/strata/config.template.json /tmp/run2/c2.json /s /m.gguf
