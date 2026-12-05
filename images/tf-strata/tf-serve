@@ -3,7 +3,7 @@
 #   MODEL (Q8_0 GGUF, mounted read-only, checked by size and first-64MiB sha256), STRATA_STAGE (the derived pack/, expert profile and mtp-rt/, mounted read-only,
 #   with a SHA256SUMS file whose own sha256 must equal STRATA_STAGE_SUMS_SHA256), STRATA_RUN_DIR (writable, default /tmp/strata: the server
 #   writes <config>.shared-settings.json next to the config), STRATA_PORT,
-#   STRATA_CONV_CACHE_MIB (host-RAM conversation cache, default 24576). Extra arguments go to serve/server.py.
+#   STRATA_CONV_CACHE_MIB (host-RAM conversation cache, default 24576), STRATA_MODEL_NAME (served alias override). Extra arguments go to serve/server.py.
 # --offline: no remote image fetches and no MCP/tool subprocesses (a text model behind the Token Factory router).
 # Refuses to start if any staged file differs from the pinned sums. Readiness: GET /health; /v1/models lists the alias.
 set -eu

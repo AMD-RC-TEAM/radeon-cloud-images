@@ -12,7 +12,7 @@
   "/opt/rocm/lib/llvm/lib"
  ],
  "tokenizer": "@STAGE@/pack/tokenizer",
- "model_name": "Qwen4-35B-A3B-Radeon",
+ "model_name": "Qwen4-35B-A3B-Fast",
  "parallel": 4,
  "max_active_requests": 4,
  "max_queue": 8,
