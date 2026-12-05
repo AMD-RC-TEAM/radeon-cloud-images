@@ -7,3 +7,4 @@ notebook: false   # no sshd/JupyterLab: the smoke skips the shared SSH-environme
 upstream:
   # Stay on ROCm 7.2.4 (the engine bundle is built and checked against it).
   tag_regex: '^7\.2\.4-complete$'
+smoke_seccomp: RuntimeDefault   # as the Token Factory workers run: the CPU-slice wrapper must still slice when set_mempolicy is refused

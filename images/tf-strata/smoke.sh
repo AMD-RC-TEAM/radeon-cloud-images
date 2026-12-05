@@ -43,9 +43,15 @@ nobody env STRATA_MODEL_NAME=renamed python3 -I /opt/strata/stage_config.py /opt
 python3 -I -c 'import json; assert json.load(open("/tmp/run2/c3.json"))["model_name"]=="renamed"; print("model name override OK")'
 nobody env STRATA_CPUSLICE=1 python3 -I /opt/strata/stage_config.py /opt/strata/config.template.json /tmp/run2/c4.json /s /m.gguf
 python3 -I -c 'import json; c=json.load(open("/tmp/run2/c4.json")); assert c["exe"]=="/opt/strata/build/strata-numa" and c["replica_cpus"] is False; print("cpuslice exe OK")'
-# the wrapper runs as uid 65534 and either binds this card's slice or says why not, then execs its target
-w=$(nobody env STRATA_NUMA_TARGET=/bin/true HIP_VISIBLE_DEVICES=0 /opt/strata/build/strata-numa 2>&1) || { echo "$w"; echo "FAIL: strata-numa exited non-zero"; exit 1; }
-echo "$w" | head -3; grep -q '^strata-numa: ' <<<"$w" || { echo "FAIL: no strata-numa status line"; exit 1; }
+# the wrapper runs as uid 65534 under the production seccomp profile (image.yaml smoke_seccomp) and must restrict the
+# engine to a CPU slice smaller than the pod's set even when memory binding is refused (12-05: GT got no slice at all)
+printf '#!/bin/sh\ngrep Cpus_allowed_list /proc/self/status\n' > /tmp/aff.sh && chmod 755 /tmp/aff.sh
+all=$(grep Cpus_allowed_list /proc/self/status | awk '{print $2}')
+w=$(nobody env STRATA_NUMA_TARGET=/tmp/aff.sh HIP_VISIBLE_DEVICES=0 /opt/strata/build/strata-numa 2>&1) || { echo "$w"; echo "FAIL: strata-numa exited non-zero"; exit 1; }
+echo "$w" | head -4; grep -q '^strata-numa: ' <<<"$w" || { echo "FAIL: no strata-numa status line"; exit 1; }
+got=$(grep '^Cpus_allowed_list' <<<"$w" | awk '{print $2}' | tail -1)
+echo "pod cpus $all -> engine cpus $got"
+[ -n "$got" ] && [ "$got" != "$all" ] || { echo "FAIL: the engine was not restricted to a CPU slice"; exit 1; }
 
 # the server and its Python packages, with the mock engine, as uid 65534
 cd /opt/strata/control
