@@ -17,7 +17,9 @@ RUN sed -i -e "s@//[a-z.]*archive.ubuntu.com@//${APT_MIRROR}@g" -e "s@//security
         python3-venv curl libelf1 libdrm2 libdrm-amdgpu1 libnuma1 zlib1g libzstd1 && \
     rm -rf /var/lib/apt/lists/* && \
     echo "${STRATA_TGZ_SHA256}  /tmp/rc/strata.tgz" | sha256sum -c - && \
-    mkdir -p /opt/strata && tar -xzf /tmp/rc/strata.tgz -C /opt/strata build/strata build/strata-numa control && \
+    mkdir -p /opt/strata /tmp/rc/x && tar -xzf /tmp/rc/strata.tgz -C /tmp/rc/x && \
+    mkdir -p /opt/strata/build && cp -a /tmp/rc/x/build/strata /tmp/rc/x/build/strata-numa /opt/strata/build/ && \
+    cp -a /tmp/rc/x/control /opt/strata/control && \
     chown -R root:root /opt/strata && chmod -R a+rX,go-w /opt/strata && \
     python3 -m venv /opt/strata/venv && \
     /opt/strata/venv/bin/pip install --no-cache-dir -r /opt/strata/control/requirements.txt -r /tmp/rc/requirements-extra.txt && \
