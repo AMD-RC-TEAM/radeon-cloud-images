@@ -24,6 +24,14 @@ def yaml_at(ref, path):
         return None  # file absent at that ref
 
 
+def exists_at(ref, path):
+    try:
+        git("cat-file", "-e", f"{ref}:{path}")
+        return True
+    except subprocess.CalledProcessError:
+        return False
+
+
 SHARED_STEP = "tools/keep_image_env."   # the SSH-environment script and its Dockerfile lines, added to every image
 
 
@@ -40,6 +48,8 @@ def changed_images(base, head):
     for name, changed in sorted(files.items()):
         path = f"images/{name}/image.yaml"
         if yaml_at(head, path) is None:
+            if exists_at(head, path):
+                sys.exit(f"{name}: image.yaml at {head} is empty; give the image's release settings or remove the folder")
             print(f"{name}: no image.yaml at {head} (removed or renamed), nothing to build", file=sys.stderr)
             continue
         if changed == {"image.yaml"} and yaml_at(base, path) is not None and yaml_at(base, path) == yaml_at(head, path):

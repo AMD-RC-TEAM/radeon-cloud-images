@@ -281,11 +281,18 @@ def smoke(m, candidate):
     58 minutes). The scheduler hands out the node's GPUs; a smoke that cannot get one
     stays Pending and fails at its deadline with the reason printed.
     """
-    wait_for_smoke_capacity()
+    if smoke_gpu(m):
+        wait_for_smoke_capacity()
     _smoke_in(BUILD_NS, m, candidate)
 
 
+def smoke_gpu(m):
+    """image.yaml `smoke_gpu: false`: the image uses no GPU, so its smoke asks for none and does not wait for one."""
+    return str(m.get("smoke_gpu", "true")).lower() != "false"
+
+
 def _smoke_in(ns, m, candidate):
+    gpu = {"amd.com/gpu": "1"} if smoke_gpu(m) else {}
     name = f"rcimg-smoke-{m['name']}-{int(time.time())}"[:62]
     cm = sh("kubectl", "-n", ns, "create", "configmap", name, f"--from-file=smoke.sh={m['dir']}/smoke.sh",
             f"--from-file=smoke_lib.sh={ROOT}/tools/smoke_lib.sh",
@@ -306,8 +313,8 @@ def _smoke_in(ns, m, candidate):
                                        # Persistent HF cache on the CI node (seeded with Qwen3-8B and the SD1.5 fp16
                                        # checkpoint) so a release does not re-download ~18 GB per image.
                                        {"name": "HF_HOME", "value": "/hf-cache"}],
-                               "resources": {"limits": {"amd.com/gpu": "1", "memory": "48Gi", "cpu": "8"},
-                                             "requests": {"amd.com/gpu": "1", "memory": "16Gi", "cpu": "4"}},
+                               "resources": {"limits": {**gpu, "memory": "48Gi", "cpu": "8"},
+                                             "requests": {**gpu, "memory": "16Gi", "cpu": "4"}},
                                "volumeMounts": [{"name": "smoke", "mountPath": "/smoke"},
                                                 {"name": "hf-cache", "mountPath": "/hf-cache"}]}],
                "volumes": [{"name": "smoke", "configMap": {"name": name}},

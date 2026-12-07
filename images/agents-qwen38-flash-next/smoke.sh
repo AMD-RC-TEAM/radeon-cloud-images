@@ -46,6 +46,10 @@ assert weights.complete(folder), "files missing in " + folder
 rows = weights.listed(folder)
 assert len(rows) == 2 and sum(size for _, size in rows) > 70e9, rows
 print("strata model files:", folder, "for", ", ".join(name for name, _ in rows))' || { echo "FAIL: strata model files"; exit 1; }
+# The entry point Agents model pods run (python -m radeon_agents.supervisor.strata_serve).
+/opt/agents/venv/bin/python -c 'from radeon_agents.supervisor import strata_serve
+assert all(callable(getattr(strata_serve, f)) for f in ("run", "serve", "launch", "private_bundle", "configure"))
+print("strata_serve imports")' || { echo "FAIL: strata_serve"; exit 1; }
 /opt/strata/venv/bin/python -c 'import sys; sys.path.insert(0, "/opt/strata/control/tools"); import _paths; _paths.add_gguf_py(); import gguf; assert gguf.GGMLQuantizationType(42).name == "Q2_0"; print("prepare tools: gguf-py", gguf.__file__)' || { echo "FAIL: gguf-py for the prepare tools"; exit 1; }
 (cd /opt/strata/control && /opt/strata/venv/bin/python -c 'import sys; sys.path.insert(0, "."); import serve.server; print("strata server imports")')
 # The real start script, as the supervisor runs it, stops at the model check without a model (exit 2).

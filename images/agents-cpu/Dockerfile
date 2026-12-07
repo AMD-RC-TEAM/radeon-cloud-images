@@ -41,7 +41,7 @@ RUN sh /tmp/rc/add_packages.sh python3 python3-venv python3-pip ca-certificates 
 #    versions and the supervisor artifact must be the same in both (tools/check_agents_shared.py checks these lines too).
 #    The supervisor artifact is built in Radeon-Cloud-Agents (deploy/artifact/build.py: src/radeon_agents, web/ and the
 #    Python lock of one commit, as one tar with a fixed sha256) and pushed to Harbor as rc-artifacts/agents-supervisor.
-#    Current: agents-supervisor:0.1.0-44e321a (Radeon-Cloud-Agents commit 44e321a). To update, rebuild the artifact from the
+#    Current: agents-supervisor:0.1.0-1c4b183 (Radeon-Cloud-Agents commit 1c4b183). To update, rebuild the artifact from the
 #    new commit, push it the same way, and change the digest and SUPERVISOR_SHA256 together.
 #    pip: PIP_DEFAULT_TIMEOUT/PIP_RETRIES for this build only (not ENV): the PyPI mirror stalled for more than pip's
 #    15 s on 12-02.

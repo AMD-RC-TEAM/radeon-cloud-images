@@ -1,7 +1,7 @@
 #!/bin/bash
 # Smoke for the agents-cpu image. Everything runs as root, the image's default user and the user Agents pods run as
-# (owner decision 12-02). Any failed step fails the smoke. The image needs no GPU and uses none (the smoke Job asks for
-# one for every image; nothing here touches it).
+# (owner decision 12-02). Any failed step fails the smoke. The image needs no GPU and uses none: image.yaml
+# `smoke_gpu: false`, so the smoke Job asks for none.
 # What it proves: the image holds no model server (no ROCm, Strata, vLLM or model files); the harnesses are at their
 # pinned versions; the tools of an agent's shell are there; nothing under /opt is world-writable; the supervisor imports,
 # refuses to start without settings, and its SSH server on port 2222 takes a key for root.
