@@ -30,8 +30,9 @@ ARG AGENTS_PIP_INDEX_URL=https://repo.huaweicloud.com/repository/pypi/simple/
 #    add_packages.sh, add_openssh.sh, add_agents.sh, fetch.py and the npm-* files are the same files as in
 #    images/agents-cpu (tools/release.py sends one image folder as the build context, so they cannot be shared);
 #    tools/check_agents_shared.py fails the PR check when the two copies differ.
+#    e2fsprogs: the pod's init container formats the agent's temporary disk (mkfs.ext4), as in RCI's notebook pods.
 COPY add_packages.sh add_openssh.sh /tmp/rc/
-RUN sh /tmp/rc/add_packages.sh python3-venv git ripgrep xz-utils ca-certificates curl && \
+RUN sh /tmp/rc/add_packages.sh python3-venv git ripgrep xz-utils ca-certificates curl e2fsprogs && \
     sh /tmp/rc/add_openssh.sh && \
     rm -rf /tmp/rc
 
@@ -86,7 +87,7 @@ RUN echo "${GGUF_PY_SHA256}  /tmp/rc/gguf-py.tar" | sha256sum -c - && \
 # 3. The harnesses and the supervisor (add_agents.sh). Versions as Radeon-Cloud-Agents deploy/direct/render.py VERSIONS.
 #    The supervisor artifact is built in Radeon-Cloud-Agents (deploy/artifact/build.py: src/radeon_agents, web/ and the
 #    Python lock of one commit, as one tar with a fixed sha256) and pushed to Harbor as rc-artifacts/agents-supervisor.
-#    Current: agents-supervisor:0.1.0-6df67c8 (Radeon-Cloud-Agents commit 6df67c8). To update, rebuild the artifact from the
+#    Current: agents-supervisor:0.1.0-44e321a (Radeon-Cloud-Agents commit 44e321a). To update, rebuild the artifact from the
 #    new commit, push it the same way, and change the digest and SUPERVISOR_SHA256 together.
 ARG CLAUDE_VERSION=2.1.336
 ARG CODEX_VERSION=0.174.0
@@ -96,8 +97,8 @@ ARG NODE_VERSION=24.11.1
 ARG NODE_SHA256=60e3b0a8500819514aca603487c254298cd776de0698d3cd08f11dba5b8289a8
 ARG NODE_MIRROR=https://npmmirror.com/mirrors/node
 ARG NPM_REGISTRY=https://registry.npmmirror.com
-ARG SUPERVISOR_SHA256=43234144206b83de04658c74818293e8dac4f5778ed5d88646916b7cc7a27e59
-COPY --from=rc-artifacts/agents-supervisor@sha256:fd2b6fe7ed30ba9733f6d862612d7572bd04b5986609f39135d0ef43bf97aece /artifact/supervisor.tar /tmp/rc/supervisor.tar
+ARG SUPERVISOR_SHA256=6c1e93c0ffe0e9ad5f0ed74976c3b4e56940ca6445162bb231e3abedb1bcfb30
+COPY --from=rc-artifacts/agents-supervisor@sha256:93842b6b7d42733a44c11293b1ab7e35f312ab92660cfc52edd8df3f8609ce66 /artifact/supervisor.tar /tmp/rc/supervisor.tar
 COPY add_agents.sh fetch.py npm-agents.package.json npm-agents.package-lock.json npm-dsh.package.json npm-dsh.package-lock.json /tmp/rc/
 RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL:-$PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_agents.sh && rm -rf /tmp/rc
 #    strata is unchanged by the Agents layer: the same libraries, the same files as add_strata.sh recorded.

@@ -11,6 +11,9 @@ set -euo pipefail
 openssh_baked
 no_in_image_welcome
 test "$(id -u)" = 0 || { echo "FAIL: the smoke must run as the image's default user, root"; exit 1; }
+for c in mkfs.ext4 losetup findmnt truncate mount umount; do
+  command -v "$c" >/dev/null || { echo "FAIL: $c is not in the image (the temporary disk needs it)"; exit 1; }
+done
 t=$(mktemp -d)
 
 # ---- 1. No model server ----

@@ -25,13 +25,14 @@ ARG AGENTS_PIP_INDEX_URL=https://repo.huaweicloud.com/repository/pypi/simple/
 #    For the build and the supervisor: python3, python3-venv, ca-certificates, xz-utils, curl, git, ripgrep (the same
 #    set images/agents-qwen38-flash-next adds to its ROCm base, which already has Python).
 #    For an agent's shell (the bare Ubuntu image has almost nothing): python3-pip, make, gcc, g++, wget, unzip, zip, jq,
-#    less, nano, procps, file. A modest set: anything else an agent can install itself (it is root; apt works).
+#    less, nano, procps, file. e2fsprogs: the pod's init container formats the agent's temporary disk (mkfs.ext4), as in
+#    RCI's notebook pods. A modest set: anything else an agent can install itself (it is root; apt works).
 #    add_packages.sh, add_openssh.sh, add_agents.sh, fetch.py and the npm-* files are the same files as in
 #    images/agents-qwen38-flash-next (tools/release.py sends one image folder as the build context, so they cannot be
 #    shared); tools/check_agents_shared.py fails the PR check when the two copies differ.
 COPY add_packages.sh add_openssh.sh /tmp/rc/
 RUN sh /tmp/rc/add_packages.sh python3 python3-venv python3-pip ca-certificates xz-utils curl git ripgrep \
-      make gcc g++ wget unzip zip jq less nano procps file && \
+      make gcc g++ wget unzip zip jq less nano procps file e2fsprogs && \
     sh /tmp/rc/add_openssh.sh && \
     rm -rf /tmp/rc
 
@@ -40,7 +41,7 @@ RUN sh /tmp/rc/add_packages.sh python3 python3-venv python3-pip ca-certificates 
 #    versions and the supervisor artifact must be the same in both (tools/check_agents_shared.py checks these lines too).
 #    The supervisor artifact is built in Radeon-Cloud-Agents (deploy/artifact/build.py: src/radeon_agents, web/ and the
 #    Python lock of one commit, as one tar with a fixed sha256) and pushed to Harbor as rc-artifacts/agents-supervisor.
-#    Current: agents-supervisor:0.1.0-6df67c8 (Radeon-Cloud-Agents commit 6df67c8). To update, rebuild the artifact from the
+#    Current: agents-supervisor:0.1.0-44e321a (Radeon-Cloud-Agents commit 44e321a). To update, rebuild the artifact from the
 #    new commit, push it the same way, and change the digest and SUPERVISOR_SHA256 together.
 #    pip: PIP_DEFAULT_TIMEOUT/PIP_RETRIES for this build only (not ENV): the PyPI mirror stalled for more than pip's
 #    15 s on 12-02.
@@ -52,8 +53,8 @@ ARG NODE_VERSION=24.11.1
 ARG NODE_SHA256=60e3b0a8500819514aca603487c254298cd776de0698d3cd08f11dba5b8289a8
 ARG NODE_MIRROR=https://npmmirror.com/mirrors/node
 ARG NPM_REGISTRY=https://registry.npmmirror.com
-ARG SUPERVISOR_SHA256=43234144206b83de04658c74818293e8dac4f5778ed5d88646916b7cc7a27e59
-COPY --from=rc-artifacts/agents-supervisor@sha256:fd2b6fe7ed30ba9733f6d862612d7572bd04b5986609f39135d0ef43bf97aece /artifact/supervisor.tar /tmp/rc/supervisor.tar
+ARG SUPERVISOR_SHA256=6c1e93c0ffe0e9ad5f0ed74976c3b4e56940ca6445162bb231e3abedb1bcfb30
+COPY --from=rc-artifacts/agents-supervisor@sha256:93842b6b7d42733a44c11293b1ab7e35f312ab92660cfc52edd8df3f8609ce66 /artifact/supervisor.tar /tmp/rc/supervisor.tar
 COPY add_agents.sh fetch.py npm-agents.package.json npm-agents.package-lock.json npm-dsh.package.json npm-dsh.package-lock.json /tmp/rc/
 RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL:-$PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_agents.sh && rm -rf /tmp/rc
 

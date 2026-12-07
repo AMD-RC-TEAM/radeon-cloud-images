@@ -17,6 +17,9 @@ libs_now() {
     echo "$name $(readlink -f "$path") $(sha256sum "$(readlink -f "$path")" | cut -d' ' -f1)"; done
 }
 test "$(id -u)" = 0 || { echo "FAIL: the smoke must run as the image's default user, root"; exit 1; }
+for c in mkfs.ext4 losetup findmnt truncate mount umount; do
+  command -v "$c" >/dev/null || { echo "FAIL: $c is not in the image (the temporary disk needs it)"; exit 1; }
+done
 grep -m1 -E 'gfx1100' <<<"$(rocminfo)"
 
 # ---- 1. Strata ----
