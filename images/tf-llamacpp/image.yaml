@@ -1,0 +1,9 @@
+# Release settings for this image (read by tools/release.py and tools/upstream_check.py).
+name: tf-llamacpp
+rc_repo: rc/tf-llamacpp
+catalog_row: "tf-llamacpp"   # label only: a Token Factory serving image, not in the user catalog
+smoke: tf-llamacpp
+notebook: false   # no sshd/JupyterLab: the smoke skips the shared SSH-environment check (tools/release.py)
+upstream:
+  # Stay on ROCm 7.2.4 (the version the serving spec was validated on).
+  tag_regex: '^7\.2\.4-complete$'
