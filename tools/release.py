@@ -337,6 +337,9 @@ def _smoke_in(ns, m, candidate):
                "metadata": {"labels": job_labels("smoke")}, "spec": {
                "restartPolicy": "Never", "automountServiceAccountToken": False,
                "nodeSelector": {"amd-oneclick.io/workload-ci": "enabled"},
+               # GPU nodes' video (44) and render (993) groups: an image with a non-root USER (doodle) needs them to open
+               # /dev/kfd and /dev/dri. They change nothing for images that run as root.
+               "securityContext": {"supplementalGroups": [44, 993]},
                "containers": [{"name": "smoke", "image": candidate, "command": ["/bin/bash", "-c", smoke_command(m)],
                                "env": [{"name": "SMOKE_MODEL_DIR", "value": "/models/Qwen2.5-0.5B-Instruct"},
                                        {"name": "HF_ENDPOINT", "value": HF_ENDPOINT},
