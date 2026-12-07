@@ -1,0 +1,41 @@
+# Every package doodle installs over the base image, resolved on 12-03 against rocm/pytorch rocm7.14.1 (cc9b00f9) with
+# the base's torch/torchvision/torchaudio/triton/numpy as constraints (none of them changes). Pillow stays at the base's
+# 12.3.0. Installed with --no-deps.
+accelerate==1.15.0
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+click==8.5.1
+diffusers==0.42.1
+fastapi==0.162.2
+h11==0.16.0
+hf-xet==1.8.0
+httpcore2==2.17.0
+httpx2==2.17.0
+huggingface_hub==2.4.0
+idna==3.20
+importlib_metadata==10.2.0
+lazy-importer==0.1.0
+markdown-it-py==4.3.0
+mdurl==0.1.2
+opentelemetry-api==1.45.3
+psutil==7.2.2
+pydantic==2.12.5
+pydantic_core==2.41.5
+regex==2026.11.30
+requests==2.34.2
+rich==15.0.0
+safetensors==0.8.0
+shellingham==1.5.4
+starlette==1.10.0
+tokenizers==0.23.3
+transformers==5.22.2
+truststore==0.10.5
+typer==0.29.3
+typing-inspection==0.4.5
+typing_extensions==4.16.0
+urllib3==2.8.0
+uvicorn==0.54.0
+zipp==4.1.2
