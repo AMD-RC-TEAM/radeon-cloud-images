@@ -27,7 +27,10 @@ rm -rf /var/lib/apt/lists/* "$tmpd"
 for f in /etc/apt/sources.list.d/*; do
     [ -f "$f" ] && grep -qiE '^[^#]*artifactory' "$f" && { echo "add_common.sh: removing internal apt source $f"; rm -f "$f"; }
 done
-! grep -rqiE '^[^#]*artifactory' /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null
+# (an `if`, not `! grep`: sh's set -e does not stop on an inverted command)
+if grep -rqsiE '^[^#]*artifactory' /etc/apt/sources.list /etc/apt/sources.list.d/; then
+    echo "add_common.sh: an internal artifactory apt source is still present" >&2; exit 1
+fi
 
 "$PY" -m pip freeze --all | grep -E '^[A-Za-z0-9_.-]+==' > /tmp/rc-constraints.txt || true
 "$PY" -m pip install --no-cache-dir -c /tmp/rc-constraints.txt \
