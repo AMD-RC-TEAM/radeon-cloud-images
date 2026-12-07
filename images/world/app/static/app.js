@@ -1,0 +1,352 @@
+/*
+ * World: an app in the CF Playground, served at /apps/world/ through vf-apps-proxy.
+ *
+ * Sandbox rules this page keeps (CF's apps handbook): every request is relative, so it keeps the ticket in the
+ * page's path; no storage, cookies, window.open or iframes; nothing from another origin; it never reads
+ * location, because the address carries the ticket.
+ *
+ * The world advances one segment per POST: the proxy forwards plain HTTP only (no WebSocket or SSE), and each
+ * POST counts against the app's per-minute limit. A segment is a short H.264 clip, fetched with GET (which the
+ * proxy does not count) and played back to back on two alternating <video> elements.
+ */
+(() => {
+  "use strict";
+
+  const ZH = {
+    "World": "世界",
+    "Free trial": "免费体验",
+    "Step into a world": "走进一个世界",
+    "lead": "从一张图开始。世界会一直往下展开，随时输入提示词，改变接下来发生的事。",
+    "Upload the first frame": "上传首帧",
+    "PNG, JPEG or WebP, landscape works best": "PNG、JPEG 或 WebP，横图效果最好",
+    "cap": "每个世界最长 60 秒 · 体验期免费",
+    "Enter world": "进入世界",
+    "Download video": "下载视频",
+    "New world": "新建世界",
+    "hint": "在右边输入提示词改变世界，几秒后生效。",
+    "End and save": "结束并保存",
+    "World log": "世界记录",
+    "Add object": "添加物体",
+    "Character action": "角色动作",
+    "Change style": "改变风格",
+    "Change scene": "切换场景",
+    "Camera / move": "镜头 / 移动",
+    "Apply": "应用",
+    "Opening": "开场",
+    "Generating": "生成中",
+    "Paused": "已暂停",
+    "Ended": "已结束",
+    "Pause": "暂停",
+    "Resume": "继续",
+    "Lag about": "延迟约",
+    "s": "秒",
+    "Next segment": "下一段生效",
+    "Not applied": "未采用",
+    "Prompt enhancement": "提示词增强",
+    "Subject": "主体",
+    "Environment": "环境",
+    "View": "视角",
+    "Camera, read from the prompt": "镜头（从提示词解读）",
+    "Entering the world": "正在进入世界…",
+    "World saved": "世界已保存",
+    "busy": "现在有人在用，稍后再试。",
+    "expired": "登录已过期，请刷新页面。",
+    "failed": "生成失败，请重试。",
+    "blocked": "这条提示词不能用，换个说法试试。",
+    "too_long": "提示词太长了。",
+    "bad_image": "这张图片读不了，换一张试试。",
+    "save hint": "如果没有开始下载，在视频上右键另存为。",
+    "ph.start": "说说这张图里的世界接下来怎么展开（可不填）",
+    "ph.object": "例如：前方小路上走出一头鹿",
+    "ph.action": "例如：角色停下来，抬头看天",
+    "ph.style": "例如：变成水彩画风格",
+    "ph.scene": "例如：穿过森林，来到湖边",
+    "ph.camera": "例如：慢慢往前走，再向左转",
+    "Image to world ·": "图生世界 ·",
+    "seconds saved": "秒，已存入本次会话，可下载",
+  };
+  const EN = {
+    "lead": "Start from a picture. The world keeps unfolding; type a prompt at any time to change what happens next.",
+    "cap": "Up to 60 s per world · free during the trial",
+    "hint": "Type a prompt on the right to change the world; it takes effect in a few seconds.",
+    "busy": "Someone else is in a world right now, try again shortly.",
+    "expired": "Your sign-in expired. Reload the page.",
+    "failed": "Generation failed, try again.",
+    "blocked": "That prompt can't be used, try wording it differently.",
+    "too_long": "That prompt is too long.",
+    "bad_image": "That picture can't be read, try another one.",
+    "save hint": "If the download does not start, right-click the video and save it.",
+    "ph.start": "How should the world in this picture unfold? (optional)",
+    "ph.object": "e.g. a deer steps onto the path ahead",
+    "ph.action": "e.g. the character stops and looks up",
+    "ph.style": "e.g. turn into a watercolour",
+    "ph.scene": "e.g. through the forest to a lake",
+    "ph.camera": "e.g. walk forward slowly, then turn left",
+    "seconds saved": "s, kept for this session, ready to download",
+  };
+  const zh = /^zh/i.test(navigator.language || "");
+  const t = (k) => (zh ? ZH[k] ?? k : EN[k] ?? k);
+  const KINDS = { object: "Add object", action: "Character action", style: "Change style", scene: "Change scene", camera: "Camera / move" };
+
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const fmt = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  document.documentElement.lang = zh ? "zh" : "en";
+  document.querySelectorAll("[data-i18n]").forEach((n) => { n.textContent = t(n.dataset.i18n); });
+
+  let image = null, kind = "object";
+  let w = null;          // the world: { id, max, clock, state, queue, done }
+  let toastTimer = 0;
+
+  function toast(msg) {
+    const n = $("toast");
+    n.textContent = msg; n.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { n.hidden = true; }, 6000);
+  }
+
+  async function call(path, body) {
+    const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) });
+    if (r.status === 429 || r.status === 503) throw Object.assign(new Error("busy"), { busy: true });
+    if (r.status === 401) throw Object.assign(new Error("expired"), { expired: true });
+    if (r.status === 400) {
+      const e = await r.json().catch(() => ({}));
+      throw Object.assign(new Error("rejected"), { code: e.error || "failed", rejected: true });
+    }
+    if (!r.ok) throw new Error("failed");
+    return r.json();
+  }
+
+  // ---- the player: clips back to back on two <video> elements ----
+  const players = [$("v0"), $("v1")];
+  const player = { clips: [], cur: 0, playing: false, waiters: [] };
+
+  function enqueue(clip) {
+    player.clips.push(clip);
+    if (!player.playing) playNext(); else preload();
+  }
+  function preload() {
+    const next = players[player.cur ^ 1], c = player.clips[0];
+    if (c && next.dataset.src !== c.url) { next.dataset.src = c.url; next.src = c.url; next.load(); }
+  }
+  function playNext() {
+    const c = player.clips.shift();
+    player.waiters.splice(0).forEach((f) => f());
+    if (!c) { player.playing = false; return; }
+    const v = players[player.cur ^ 1], old = players[player.cur];
+    if (v.dataset.src !== c.url) { v.dataset.src = c.url; v.src = c.url; }
+    player.playing = true;
+    v.onplaying = () => { v.hidden = false; old.hidden = true; $("frame").hidden = true; };
+    v.onended = playNext;
+    v.onerror = playNext;
+    player.cur ^= 1;
+    if (w) { w.clock = c.end; tick(); }
+    if (!w || w.state !== "paused") v.play().catch(() => {});
+    preload();
+  }
+  // Generation runs ahead of the picture by at most the clip playing plus one waiting.
+  function room() {
+    if (player.clips.length < 1) return Promise.resolve();
+    return new Promise((r) => player.waiters.push(r));
+  }
+  function stopPlayer() {
+    player.clips = []; player.playing = false; player.waiters.splice(0).forEach((f) => f());
+    players.forEach((v) => { v.pause(); v.onended = v.onplaying = v.onerror = null; v.removeAttribute("src"); v.dataset.src = ""; v.load(); v.hidden = true; });
+  }
+
+  // ---- opening ----
+  function validate() { $("enter").disabled = !image; }
+  $("startPrompt").placeholder = t("ph.start");
+  $("file").addEventListener("change", () => {
+    const f = $("file").files[0];
+    if (!f) return;
+    // Downscaled before upload: the proxy takes at most 2 MB per request.
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement("canvas"), k = Math.min(1, 1280 / img.width);
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      image = c.toDataURL("image/jpeg", 0.85);
+      $("dropImg").src = image; $("dropImg").hidden = false;
+      $("dropText").firstElementChild.textContent = f.name;
+      URL.revokeObjectURL(img.src);
+      validate();
+    };
+    img.src = URL.createObjectURL(f);
+  });
+
+  $("startForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const prompt = $("startPrompt").value.trim();
+    $("start").hidden = true; $("world").hidden = false;
+    $("log").replaceChildren(); $("endCard").hidden = true;
+    stopPlayer();
+    $("frame").hidden = false;
+    $("frame").src = image;
+    $("modeLabel").textContent = `${t("Image to world ·")} ABot-World 0.5 Iris`;
+    $("entering").hidden = false;
+    $("enteringText").textContent = t("Entering the world");
+    w = null; setState("entering");
+    try {
+      const r = await call("api/worlds", { mode: "i2w", prompt, image });
+      w = { id: r.id, max: r.max_seconds, clock: 0, queue: [], state: "entering", done: false };
+      showFps(r.fps);
+      $("lag").textContent = `${t("Lag about")} ${Math.round(r.lag_seconds)} ${t("s")}`;
+      $("frame").src = r.first_frame;
+      $("log").append(openingCard(prompt, r));
+      $("entering").hidden = true;
+      tick(); setState("running"); loop();
+    } catch (err) {
+      fail(err);
+      if (!w) { $("entering").hidden = true; $("world").hidden = true; $("start").hidden = false; }
+    }
+  });
+
+  function showFps(fps) { if (fps) $("fps").textContent = `${fps.toFixed(1)} FPS`; }
+
+  function openingCard(prompt, r) {
+    const li = el("li", "card");
+    const head = el("div", "cardHead");
+    head.append(el("span", "tag", t("Opening")), el("span", "at mono", fmt(0)));
+    li.append(head);
+    const img = el("img", "thumb"); img.src = r.first_frame; img.alt = ""; li.append(img);
+    li.append(el("div", null, prompt || r.enhanced.environment));
+    const d = el("details"); d.append(el("summary", null, t("Prompt enhancement")));
+    const dl = el("dl", "enh");
+    for (const [k, v] of [["Subject", r.enhanced.subject], ["Environment", r.enhanced.environment], ["View", r.enhanced.view]]) dl.append(el("dt", null, t(k)), el("dd", null, v));
+    d.append(dl); li.append(d);
+    return li;
+  }
+
+  // ---- the world ----
+  function setState(s) {
+    if (w) w.state = s;
+    const st = $("status");
+    st.className = "pill " + (s === "running" || s === "entering" ? "live" : "held");
+    st.textContent = t(s === "paused" ? "Paused" : s === "ended" ? "Ended" : "Generating");
+    $("pause").textContent = t(s === "paused" ? "Resume" : "Pause");
+    $("pause").disabled = s === "entering";
+    $("end").disabled = s === "entering";
+    document.querySelector(".ctrls").hidden = s === "ended";
+    $("apply").disabled = s === "ended" || s === "entering";
+  }
+  function tick() {
+    $("clock").textContent = fmt(w.clock);
+    $("time").textContent = `${fmt(w.clock)} / ${fmt(w.max)}`;
+    $("bar").style.width = `${Math.min(100, (w.clock / w.max) * 100)}%`;
+  }
+
+  async function loop() {
+    const me = w;
+    while (w === me && w.state === "running" && !w.done) {
+      await room();
+      if (w !== me || w.state !== "running") return;
+      const sending = w.queue.splice(0);
+      let r;
+      try {
+        r = await call(`api/worlds/${w.id}/segments`, { prompts: sending.map((q) => ({ kind: q.kind, text: q.text })) });
+      } catch (err) {
+        if (w !== me) return;
+        if (err.rejected) { sending.forEach(reject); toast(t(err.code)); continue; }
+        w.queue.unshift(...sending);
+        return fail(err);
+      }
+      if (w !== me || r.world !== w.id) return;
+      sending.forEach((q, i) => settle(q, r.applied[i]));
+      showFps(r.fps);
+      if (r.clip) enqueue({ url: r.clip, start: r.start, end: r.end });
+      if (r.done) { w.done = true; await drained(); return finish(); }
+      if (!r.clip) await sleep(1000);
+    }
+  }
+  async function drained() {
+    while (player.playing) await new Promise((r) => player.waiters.push(r));
+  }
+
+  function settle(q, applied) {
+    q.li.classList.remove("queued");
+    q.li.querySelector(".at").textContent = applied ? fmt(applied.at) : t("Not applied");
+    if (applied && applied.motion && applied.motion.length) {
+      const p = el("div", "reading");
+      p.append(`${t("Camera, read from the prompt")}: `, el("b", null, applied.motion.join(" · ")));
+      q.li.append(p);
+    }
+  }
+  function reject(q) {
+    q.li.classList.remove("queued"); q.li.classList.add("rejected");
+    q.li.querySelector(".at").textContent = t("Not applied");
+  }
+
+  $("promptForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = $("prompt").value.trim();
+    if (!text || !w || w.state === "ended" || w.state === "entering") return;
+    const li = el("li", "card queued");
+    const head = el("div", "cardHead");
+    head.append(el("span", "tag", t(KINDS[kind])), el("span", "at", t("Next segment")));
+    li.append(head, el("div", null, text));
+    $("log").append(li); li.scrollIntoView({ block: "nearest" });
+    w.queue.push({ kind, text, li });
+    $("prompt").value = "";
+  });
+  function setKind(k) {
+    kind = k;
+    document.querySelectorAll(".kind").forEach((b) => b.classList.toggle("on", b.dataset.kind === k));
+    $("prompt").placeholder = t("ph." + k);
+  }
+  document.querySelectorAll(".kind").forEach((b) => b.addEventListener("click", () => setKind(b.dataset.kind)));
+  $("prompt").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("promptForm").requestSubmit(); } });
+
+  $("pause").addEventListener("click", () => {
+    if (!w) return;
+    if (w.state === "running") { setState("paused"); players[player.cur].pause(); }
+    else if (w.state === "paused") {
+      setState("running");
+      const v = players[player.cur];
+      if (player.playing && v.paused) v.play().catch(() => {});
+      loop();
+    }
+  });
+  $("end").addEventListener("click", finish);
+
+  async function finish() {
+    if (!w || w.state === "ended") return;
+    setState("ended");
+    try {
+      const r = await call(`api/worlds/${w.id}/end`);
+      w.video = r.video;
+      $("endTitle").textContent = t("World saved");
+      $("endSub").textContent = `${r.seconds.toFixed(1)} ${t("seconds saved")}`;
+      $("endCard").hidden = false;
+    } catch (err) { fail(err); }
+  }
+  $("download").addEventListener("click", () => {
+    // The download needs allow-downloads in the proxy's sandbox; without it the saved world plays here instead.
+    stopPlayer();
+    const v = players[0];
+    v.src = w.video; v.controls = true; v.muted = true; v.hidden = false; $("frame").hidden = true;
+    $("endCard").hidden = true;
+    v.onended = () => { $("endCard").hidden = false; };
+    v.play().catch(() => {});
+    const a = el("a"); a.href = w.video; a.download = "world.mp4"; a.click();
+    toast(t("save hint"));
+  });
+  $("again").addEventListener("click", () => {
+    stopPlayer(); players[0].controls = false;
+    w = null; image = null;
+    document.querySelector(".ctrls").hidden = false;
+    $("dropImg").hidden = true; $("file").value = "";
+    $("startPrompt").value = ""; $("world").hidden = true; $("start").hidden = false;
+    $("dropText").firstElementChild.textContent = t("Upload the first frame");
+    validate();
+  });
+
+  function fail(err) {
+    if (w && w.state === "running") setState("paused");
+    $("entering").hidden = true;
+    toast(t(err.busy ? "busy" : err.expired ? "expired" : err.rejected ? err.code : "failed"));
+  }
+
+  validate(); setKind("object");
+})();

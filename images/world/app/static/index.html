@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>World</title>
+<!-- Relative paths only: the page lives under /apps/world/~t/<ticket>/, and a path starting with / drops the ticket. -->
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="bar">
+  <span class="brand"><b>AMD</b> Creative Factory</span>
+  <span class="sep" aria-hidden="true">/</span>
+  <span class="appname" data-i18n="World">World</span>
+  <span class="model mono">ABot-World 0.5 Iris</span>
+  <span class="free" data-i18n="Free trial">Free trial</span>
+</header>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
+<!-- Opening: a picture as the first frame, an optional prompt, enter. -->
+<main id="start" class="start">
+  <h1 data-i18n="Step into a world">Step into a world</h1>
+  <p class="lead" data-i18n="lead">Start from a picture. The world keeps unfolding; type a prompt at any time to change what happens next.</p>
+
+  <form id="startForm" class="dock surface">
+    <label id="drop" class="drop">
+      <input id="file" type="file" accept="image/png,image/jpeg,image/webp" class="srOnly">
+      <img id="dropImg" alt="" hidden>
+      <span id="dropText"><b data-i18n="Upload the first frame">Upload the first frame</b><br><span class="dim" data-i18n="PNG, JPEG or WebP, landscape works best">PNG, JPEG or WebP, landscape works best</span></span>
+    </label>
+
+    <textarea id="startPrompt" rows="3" maxlength="600" aria-label="Prompt"></textarea>
+
+    <div class="row">
+      <span class="dim" data-i18n="cap">Up to 60 s per world · free during the trial</span>
+      <button id="enter" class="go" type="submit" data-i18n="Enter world">Enter world</button>
+    </div>
+  </form>
+</main>
+
+<!-- The world: stage on the left, the record and the prompt box on the right. -->
+<main id="world" class="world" hidden>
+  <section class="stageCol">
+    <div class="stage">
+      <img id="frame" alt="">
+      <video id="v0" muted playsinline preload="auto" hidden></video>
+      <video id="v1" muted playsinline preload="auto" hidden></video>
+      <div class="hud tl">
+        <span id="status" class="pill live"></span>
+        <span id="clock" class="pill mono">0:00.0</span>
+        <span class="pill mono" id="fps"></span>
+        <span class="pill" id="lag"></span>
+      </div>
+      <div id="entering" class="entering" hidden>
+        <span class="spin" aria-hidden="true"></span>
+        <span id="enteringText"></span>
+      </div>
+      <div id="endCard" class="endCard" hidden>
+        <b id="endTitle"></b>
+        <span id="endSub" class="dim"></span>
+        <div class="endBtns">
+          <button id="download" class="go" type="button" data-i18n="Download video">Download video</button>
+          <button id="again" class="ghost" type="button" data-i18n="New world">New world</button>
+        </div>
+      </div>
+    </div>
+    <div class="progress"><i id="bar"></i></div>
+    <div class="under">
+      <span id="time" class="mono dim">0:00.0 / 1:00.0</span>
+      <span class="dim hint" data-i18n="hint">Type a prompt on the right to change the world; it takes effect from the next segment.</span>
+    </div>
+    <div class="ctrls">
+      <button id="pause" class="ghost" type="button"></button>
+      <button id="end" class="outline" type="button" data-i18n="End and save">End and save</button>
+    </div>
+  </section>
+
+  <aside class="side surface">
+    <div class="sideHead">
+      <b data-i18n="World log">World log</b>
+      <span id="modeLabel" class="dim"></span>
+    </div>
+    <ol id="log" class="log"></ol>
+    <form id="promptForm" class="composer">
+      <div class="kinds" role="radiogroup" aria-label="Prompt type">
+        <button type="button" class="kind on" data-kind="object" data-i18n="Add object">Add object</button>
+        <button type="button" class="kind" data-kind="action" data-i18n="Character action">Character action</button>
+        <button type="button" class="kind" data-kind="style" data-i18n="Change style">Change style</button>
+        <button type="button" class="kind" data-kind="scene" data-i18n="Change scene">Change scene</button>
+        <button type="button" class="kind" data-kind="camera" data-i18n="Camera / move">Camera / move</button>
+      </div>
+      <div class="send">
+        <textarea id="prompt" rows="2" maxlength="300" aria-label="Prompt"></textarea>
+        <button id="apply" class="go" type="submit" data-i18n="Apply">Apply</button>
+      </div>
+    </form>
+  </aside>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+#!/bin/bash
+# Smoke for world on one W7900D. The world itself needs 5 cards and the 27.8 GB weights from the model store, so this
+# checks what the image brings, as its non-root user:
+#  1. GPU visible to torch, the ROCm of the base matches the runtime's torch (HIP version as in wm4's image), GEMM speed.
+#  2. The app's imports, antlr4 from the pinned wheel (not from the runtime input), the checkpoint link.
+#  3. hk's pinned decisions in the image, and nothing that downloads: no HF_ENDPOINT, no fetch in start.sh.
+set -euo pipefail
+. "$(dirname "$0")/smoke_lib.sh"
+grep -m1 -E 'gfx1[12][0-9]{2}' <<<"$(rocminfo)"
+[ "$(id -u)" = 10001 ] || { echo "FAIL: the image runs as $(id -u), not 10001"; exit 1; }
+[ "$(env | grep -c HF_ENDPOINT || true)" = 0 ] || { echo "FAIL: HF_ENDPOINT is set"; exit 1; }
+
+/opt/venv/bin/python - <<'PY'
+import importlib.metadata as md, os, torch
+assert torch.cuda.is_available(), "FAIL: no GPU"
+# wm4's sglang-radeon-abot@6adb0654 (images/world/README.md); a different base ROCm breaks the runtime's torch
+assert torch.version.hip == os.environ.get("WORLD_SMOKE_HIP", torch.version.hip), torch.version.hip
+print("torch", torch.__version__, "hip", torch.version.hip)
+import antlr4, fastapi, uvicorn, imageio, PIL, sglang, abot_world  # noqa: F401
+dist = md.distribution("antlr4-python3-runtime")
+assert dist.version == "4.9.3" and str(dist.locate_file("")).startswith("/opt/venv/"), dist.locate_file("")
+assert dist.read_text("RECORD") and (dist.read_text("INSTALLER") or "").strip() == "pip", "FAIL: antlr4 not from the wheel"
+assert os.readlink("/opt/abot-world/checkpoints/ABot-World-0-5-5B-Iris") == "/models/ABot-World-0-5-5B-Iris"
+print("imports, antlr4 wheel, checkpoint link: ok")
+PY
+
+test -d /opt/world-hk/autotune && ! ls -d /opt/world-hk/rank* 2>/dev/null
+test -x /opt/world-app/start.sh
+! grep -nE 'hf_hub_download|snapshot_download|/seed|wm6\.pin|HF_ENDPOINT' /opt/world-app/start.sh \
+  || { echo "FAIL: start.sh downloads or times"; exit 1; }
+echo "hk decisions in the image, start.sh without fetch: ok"
+torch_gemm_floor   # fp32/bf16 matmul speed with TORCH_BLAS_PREFER_HIPBLASLT=0
+echo "SMOKE PASS"
