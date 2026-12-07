@@ -4,6 +4,12 @@ FROM docker.io/rocm/pytorch:rocm10.1.0_ubuntu24.04_py3.12_pytorch_release_2.14.0
 # The build sets this to a PyPI mirror reachable from the build cluster; it is not kept in the image.
 ARG PIP_INDEX_URL
 
+# OpenSSH server baked in, so Radeon Cloud's SSH setup finds sshd and skips its launch-time apt install
+# (which depends on the Ubuntu archive being fast from the cluster). Host keys are generated per instance.
+ARG APT_MIRROR=mirrors.aliyun.com
+COPY add_openssh.sh /tmp/add_openssh.sh
+RUN sh /tmp/add_openssh.sh && rm -f /tmp/add_openssh.sh
+
 # Radeon Cloud's launch step pip-installs JupyterLab into any image that lacks a compatible one (18-188 s per launch).
 # Bake it in, pinned, without changing anything already installed (add_jupyterlab.sh; the smoke verifies both).
 COPY add_jupyterlab.sh /tmp/add_jupyterlab.sh
@@ -11,3 +17,8 @@ RUN sh /tmp/add_jupyterlab.sh && rm -f /tmp/add_jupyterlab.sh
 
 # JupyterLab terminals start "$SHELL -l" and fall back to sh when SHELL is unset (no history, no tab completion).
 ENV SHELL=/bin/bash
+
+# Use rocBLAS, not hipBLASLt, for torch matmuls on the W7900D (gfx1100): fp32 GEMM is ~8x faster (22 vs 2.6 TFLOPS at
+# 4096^3) and bf16 ~20% faster; fp32 training was ~3x slower without it. smoke_lib.sh torch_gemm_floor checks it.
+# Remove when hipBLASLt matches rocBLAS on gfx1100 at all sizes (re-measure with torch_gemm_floor and bigger shapes).
+ENV TORCH_BLAS_PREFER_HIPBLASLT=0

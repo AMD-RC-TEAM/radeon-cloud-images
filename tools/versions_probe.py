@@ -9,7 +9,7 @@ next to ROCm and Python. catalog_sync turns the line into the picker description
 import glob, json, os, platform, re, subprocess, sys
 from importlib import metadata
 
-ORDER = ["ROCm", "Python", "Strata", "strata-dsv41", "PyTorch", "vLLM", "SGLang", "ComfyUI", "llama.cpp", "Unsloth"]
+ORDER = ["ROCm", "Python", "Strata", "strata-dsv41", "PyTorch", "vLLM", "SGLang", "ComfyUI", "llama.cpp", "Ollama", "Unsloth"]
 
 
 # Tools installed outside the default interpreter (uv tool install unsloth, a venv under /opt).
@@ -111,11 +111,21 @@ def llama_cpp():
     return pkg("llama_cpp_python", "llama-cpp-python")
 
 
+def ollama_version():
+    # `ollama -v` prints "ollama version is 0.40.18" (plus a warning when no server is running); the first match wins.
+    try:
+        out = subprocess.run(["ollama", "-v"], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    m = re.search(r"version(?: is)?\s*v?(\d+(?:\.\d+)+)", out.stdout + out.stderr)
+    return m.group(1) if m else None
+
+
 def main():
     v = {"ROCm": rocm(), "Python": ".".join(platform.python_version_tuple()[:2]),
          "Strata": strata(), "strata-dsv41": strata_dsv41(),
          "PyTorch": pkg("torch"), "vLLM": pkg("vllm"), "SGLang": pkg("sglang"), "ComfyUI": comfyui(),
-         "llama.cpp": llama_cpp(), "Unsloth": pkg("unsloth")}
+         "llama.cpp": llama_cpp(), "Ollama": ollama_version(), "Unsloth": pkg("unsloth")}
     print("RC-VERSIONS " + json.dumps({k: v[k] for k in ORDER if v.get(k)}, separators=(",", ":")))
 
 

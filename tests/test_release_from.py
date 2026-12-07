@@ -7,6 +7,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import release  # noqa: E402
 
+# Registry addresses are CI secrets, not written in this repository; use the same placeholder as --dry-run.
+release.PULL = release.PULL or release.DRY_RUN_REGISTRY
+release.PUSH = release.PUSH or release.DRY_RUN_REGISTRY
+
 
 class FromParse(unittest.TestCase):
     def test_single_from_no_as(self):
@@ -38,7 +42,7 @@ class FromParse(unittest.TestCase):
         self.assertIn(release.PULL + f"/ghcr.io/niko1221/strata@sha256:{d2}", rewritten)
 
     def test_harbor_from_refused(self):
-        df = "FROM 10.5.10.12:1808/radeon-cloud-global/rocm/pytorch:t@sha256:" + "d" * 64 + "\n"
+        df = f"FROM {release.PULL}/rocm/pytorch:t@sha256:" + "d" * 64 + "\n"
         with self.assertRaises(SystemExit) as e:
             release.from_entries(df)
         self.assertIn("Harbor", str(e.exception))

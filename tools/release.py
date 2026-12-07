@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Release one image: mirror upstream -> candidate -> GPU smoke in a CI slot -> move rc-current (D-20261112-33).
+"""Release one image: mirror upstream -> candidate -> GPU smoke on the CI node -> move rc-current (D-20261112-33).
 
   release.py <image> [--smoke-only] [--dry-run]
 
@@ -10,15 +10,29 @@ steps is built with Kaniko in the runner namespace (no GPU) into build/<image>:c
 context that was already built (for example by the PR check) is reused, so the release ships the digest that passed
 the smoke.
 """
-import argparse, hashlib, io, json, os, re, subprocess, sys, tarfile, time, tempfile
+import argparse, hashlib, io, json, os, re, signal, subprocess, sys, tarfile, time, tempfile, urllib.request
 sys.path.insert(0, os.path.dirname(__file__))
 import harbor  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PULL = "10.5.10.12:1808/radeon-cloud-global"
-PUSH = "36.150.116.202:1808/radeon-cloud-global"
+# Registries: not written in this public repository. CI passes them as secrets, each "<host:port>/<project>":
+# RC_REGISTRY_PULL is what cluster nodes pull from, RC_REGISTRY_PUSH is where builds push. Anything that builds, pushes,
+# smokes or tags fails with a clear message when they're unset; --dry-run (validation only, no registry contact) uses a
+# non-routable placeholder so pull requests from forks, which get no secrets, can still be validated.
+PULL = os.environ.get("RC_REGISTRY_PULL", "")
+PUSH = os.environ.get("RC_REGISTRY_PUSH", "")
+DRY_RUN_REGISTRY = "registry.invalid/radeon-cloud-global"
+
+
+def require_registry():
+    if not (PULL and PUSH):
+        raise SystemExit("RC_REGISTRY_PULL / RC_REGISTRY_PUSH are not set: the registry addresses come from CI secrets")
+
+
+def registry_hosts():
+    return [r.split("/")[0] for r in (PULL, PUSH) if r]
 BUILD_NS = "amd-oneclick-ci-runners"
-KANIKO = PULL + "/kaniko-project/executor@sha256:8a4f9af8ef55ef8bfaf4cfd7b15dc956609e14a4402efefd5fb2e49a0c06e2c8"  # v1.23.2
+KANIKO_PATH = "/kaniko-project/executor@sha256:8a4f9af8ef55ef8bfaf4cfd7b15dc956609e14a4402efefd5fb2e49a0c06e2c8"  # v1.23.2
 PIP_INDEX = "https://mirrors.aliyun.com/pypi/simple/"   # pypi.org is not reachable from the cluster
 HF_ENDPOINT = "https://hf-mirror.com"                   # huggingface.co is not reachable either
 HF_CACHE_HOSTPATH = "/nvme0/data/rc-images-ci-hf-cache"   # on the CI node (amd-oneclick.io/workload-ci=enabled)
@@ -31,6 +45,9 @@ def sh(*cmd, check=True, **kw):
     return r.stdout
 
 
+# Build artifacts that aren't public and don't belong in git (e.g. an engine bundle) come from one-file images in our
+# Harbor under rc-artifacts/. Dockerfiles write `COPY --from=rc-artifacts/<name>@sha256:...`; the build points it at Harbor.
+ARTIFACT_RE = re.compile(r"(--from=)rc-artifacts/")
 # Pin every public FROM: registry/repo:tag@sha256:<64 hex>, optional `AS name` after the digest.
 # Multi-stage Dockerfiles are allowed; each public digest is mirrored and rewritten to Harbor.
 FROM_RE = re.compile(
@@ -38,7 +55,6 @@ FROM_RE = re.compile(
     r"(?:\s+[Aa][Ss]\s+\S+)?\s*$",
     re.M,
 )
-HARBOR_REG = ("10.5.10.12", "36.150.116.202")
 
 
 def _from_line(l):
@@ -47,10 +63,10 @@ def _from_line(l):
 
 
 def from_entries(df):
-    """Every pinned public FROM in a Dockerfile. Harbor addresses are refused."""
+    """Every pinned public FROM in a Dockerfile. Our registry (registry_hosts()) is refused."""
     out = []
     for frm in FROM_RE.finditer(df):
-        if frm["registry"].startswith(HARBOR_REG):
+        if frm["registry"] in registry_hosts():
             raise SystemExit("FROM must name the public upstream, not our Harbor (the tooling mirrors it)")
         reg = frm["registry"]
         mirror_repo = frm["repo"] if reg == "docker.io" else f"{reg}/{frm['repo']}"
@@ -67,6 +83,28 @@ def rewrite_froms(df, entries=None):
     return df
 
 
+# Every image gets the same last build step: keep the image's toolchain environment in SSH sessions (the platform's
+# sshd starts sessions with a minimal environment; see tools/keep_image_env.sh). It is added here, from one shared
+# copy, so no image directory carries the script and a new image cannot miss it; the smoke checks it for every image.
+KEEP_ENV_SCRIPT = os.path.join(ROOT, "tools", "keep_image_env.sh")
+KEEP_ENV_NAME = "rc-keep-image-env.sh"   # its name in the build context
+KEEP_ENV_STEP = os.path.join(ROOT, "tools", "keep_image_env.step")   # the Dockerfile lines added (template)
+
+
+def with_keep_env_step(df):
+    """The Dockerfile plus the shared SSH-environment step, as the final step (after every ENV). If the final stage
+    switches USER, the step runs as root and that USER is restored. Build ARG names (not also set by ENV) are passed
+    to the script so build arguments never reach SSH sessions."""
+    last = df[max((m.start() for m in re.finditer(r"^FROM\s", df, re.M)), default=0):]   # the final stage only
+    users = re.findall(r"^USER\s+(\S+)", last, re.M)
+    args = set(re.findall(r"^ARG\s+([A-Za-z_][A-Za-z0-9_]*)", df, re.M))
+    envs = set(re.findall(r"^ENV\s+([A-Za-z_][A-Za-z0-9_]*)", df, re.M))
+    skip = " ".join(sorted(args - envs))   # build arguments are not the image's environment
+    text = open(KEEP_ENV_STEP).read().format(skip=f'RC_KEEP_ENV_SKIP="{skip}" ' if skip else "").rstrip("\n")
+    step = [""] + (["USER root"] if users else []) + text.splitlines() + ([f"USER {users[-1]}"] if users else [])
+    return df.rstrip("\n") + "\n" + "\n".join(step) + "\n"
+
+
 def parse(image):
     """images/<image>/Dockerfile must FROM the real public upstream, pinned:
     FROM <registry>/<repo>:<tag>@sha256:<digest> [AS name].
@@ -79,20 +117,23 @@ def parse(image):
     if not froms:
         raise SystemExit(f"{image}: the Dockerfile needs 'FROM <registry>/<repo>:<tag>@sha256:<digest>' "
                          "(the public upstream, e.g. docker.io/rocm/pytorch:<tag>@sha256:...)")
+    require_registry()
     if n_from != len(froms):
         raise SystemExit(f"{image}: every FROM must be '<registry>/<repo>:<tag>@sha256:<digest>' "
                          "(optional AS name); unpinned or Harbor FROM lines are refused")
-    build_steps = [l for l in df.splitlines() if l.strip() and not l.lstrip().startswith("#") and not l.startswith("FROM")]
     cfg = {}
     for l in open(os.path.join(d, "image.yaml")):
         m = re.match(r"^(\w+):\s*(.*?)\s*(?:#.*)?$", l)
         if m and m.group(2):
             cfg[m.group(1)] = m.group(2).strip("'\"")
-    runtime = froms[-1]
+    if any(ref.split("/")[0] in df for ref in (PULL, PUSH)):
+        raise SystemExit(f"{image}: the Dockerfile must not name our registry; write rc-artifacts/<name>@sha256:... for build artifacts")
+    runtime = froms[-1]   # the final stage is the image; earlier FROMs are build stages
     return {"dir": d, "registry": runtime["registry"], "repo": runtime["repo"], "tag": runtime["tag"],
             "digest": runtime["digest"], "from": runtime["ref"], "mirror_repo": runtime["mirror_repo"],
             "harbor_ref": runtime["harbor_ref"], "froms": froms,
-            "build_dockerfile": rewrite_froms(df, froms), "build": bool(build_steps), **cfg}
+            "build_dockerfile": with_keep_env_step(ARTIFACT_RE.sub(lambda x: f"{x.group(1)}{PULL}/rc-artifacts/", rewrite_froms(df, froms))),
+            "build": True, **cfg}
 
 
 def ensure_mirror(m):
@@ -116,10 +157,12 @@ def _ensure_one_mirror(frm):
 
 
 def context_files(m):
-    """Everything in the image directory except the release settings and the smoke script.
+    """Everything in the image directory except the release settings and the smoke script, plus the shared
+    SSH-environment script (with_keep_env_step).
     Returns sorted (name in the context, local path)."""
-    return sorted((f, os.path.join(m["dir"], f)) for f in os.listdir(m["dir"])
-                  if f not in ("image.yaml", "smoke.sh") and os.path.isfile(os.path.join(m["dir"], f)))
+    files = [(f, os.path.join(m["dir"], f)) for f in os.listdir(m["dir"])
+             if f not in ("image.yaml", "smoke.sh") and os.path.isfile(os.path.join(m["dir"], f))]
+    return sorted(files + [(KEEP_ENV_NAME, KEEP_ENV_SCRIPT)])
 
 
 def context_tag(m):
@@ -132,6 +175,66 @@ def context_tag(m):
             data = open(path, "rb").read()
         h.update(f.encode() + b"\0" + data + b"\0")
     return "ctx-" + h.hexdigest()[:20]
+
+
+# Kaniko build time limit. Builds have no layer cache and snapshot the whole filesystem after each RUN, so a big
+# image's from-scratch build is slow: comfyui (ROCm 7.14 base, ~20 GB) took ~85 min on 11-24, and one more RUN step
+# pushed it past the old 90-min limit (images#43, 11-25). At 120 min it built in ~116, too close to rely on, so 180.
+# Lower it again once builds get a layer cache (planned).
+BUILD_DEADLINE_S = 10800
+
+
+# Every Job we create carries the GitHub run that owns it, so a later run can clean up after a cancelled one.
+RUN_ID = f"{os.environ.get('GITHUB_RUN_ID', 'local')}-{os.environ.get('GITHUB_RUN_ATTEMPT', '0')}"
+SMOKE_MAX = int(os.environ.get("RC_SMOKE_MAX_CONCURRENT", "2"))  # GPUs image smokes may hold on the CI node at once
+
+
+def job_labels(kind):
+    return {"app.kubernetes.io/part-of": "radeon-cloud-images", "radeon-cloud-images/kind": kind,
+            "radeon-cloud-images/run": RUN_ID}
+
+
+def reap_stale_jobs():
+    """Delete our Jobs (and their ConfigMaps) whose GitHub run is no longer in progress: a cancelled run cannot clean up
+    after itself if it was killed before its finally blocks. Asks GitHub only; if that fails, reaps nothing."""
+    repo, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if not repo or not token:
+        return
+    out = sh("kubectl", "-n", BUILD_NS, "get", "jobs", "-l", "radeon-cloud-images/run", "-o", "json", check=False)
+    jobs = json.loads(out).get("items", []) if out.strip() else []
+    status = {}
+    for j in jobs:
+        run = j["metadata"]["labels"].get("radeon-cloud-images/run", "")
+        if run == RUN_ID or not run.split("-")[0].isdigit():
+            continue
+        if run not in status:
+            try:
+                req = urllib.request.Request(f"https://api.github.com/repos/{repo}/actions/runs/{run.split('-')[0]}",
+                                             headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
+                status[run] = json.loads(urllib.request.urlopen(req, timeout=20).read()).get("status")
+            except Exception as e:      # noqa: BLE001 (no answer = leave it alone)
+                print(f"reaper: could not ask GitHub about run {run}: {e}"); status[run] = None
+        if status[run] == "completed":
+            name = j["metadata"]["name"]
+            print(f"reaper: deleting {name} (its run {run} has finished)")
+            sh("kubectl", "-n", BUILD_NS, "delete", "job", name, "--wait=false", check=False)
+            sh("kubectl", "-n", BUILD_NS, "delete", "configmap", name, "--ignore-not-found", check=False)
+
+
+def wait_for_smoke_capacity(limit_s=7200):
+    """At most SMOKE_MAX image smokes hold CI-node GPUs at once; the rest wait here (the node is shared with RCI CI).
+    Two runs can pass this check at the same moment, so the cap can be exceeded by one for a short while."""
+    deadline = time.time() + limit_s
+    while True:
+        out = sh("kubectl", "-n", BUILD_NS, "get", "jobs", "-l", "radeon-cloud-images/kind=smoke", "-o", "json", check=False)
+        active = [j for j in (json.loads(out).get("items", []) if out.strip() else [])
+                  if not any(c.get("status") == "True" and c.get("type") in ("Complete", "Failed")
+                             for c in j.get("status", {}).get("conditions", []))]
+        if len(active) < SMOKE_MAX:
+            return
+        if time.time() > deadline:
+            raise SystemExit(f"smoke: {len(active)} image smokes still running after {limit_s} s (cap {SMOKE_MAX})")
+        print(f"smoke: waiting, {len(active)} image smokes already running (cap {SMOKE_MAX})"); time.sleep(30)
 
 
 def build(m):
@@ -156,12 +259,12 @@ def build(m):
         f.write(buf.getvalue())
     cm = sh("kubectl", "-n", BUILD_NS, "create", "configmap", name, f"--from-file=context.tar.gz={tmp}/context.tar.gz",
             "-o", "name").strip()
-    labels = {"app.kubernetes.io/part-of": "radeon-cloud-images"}
+    labels = job_labels("build")
     job = {"apiVersion": "batch/v1", "kind": "Job", "metadata": {"name": name, "namespace": BUILD_NS, "labels": labels},
-           "spec": {"backoffLimit": 0, "activeDeadlineSeconds": 5400, "ttlSecondsAfterFinished": 3600, "template": {
+           "spec": {"backoffLimit": 0, "activeDeadlineSeconds": BUILD_DEADLINE_S, "ttlSecondsAfterFinished": 3600, "template": {
                "metadata": {"labels": labels},
-               "spec": {"restartPolicy": "Never",
-                        "containers": [{"name": "kaniko", "image": KANIKO, "args": [
+               "spec": {"restartPolicy": "Never", "automountServiceAccountToken": False,
+                        "containers": [{"name": "kaniko", "image": PULL + KANIKO_PATH, "args": [
                             "--context=tar:///context/context.tar.gz", "--dockerfile=Dockerfile",
                             f"--destination={PUSH}/{repo}:{tag}", "--digest-file=/dev/termination-log",
                             f"--build-arg=PIP_INDEX_URL={PIP_INDEX}",
@@ -178,20 +281,30 @@ def build(m):
     subprocess.run(["kubectl", "apply", "-f", "-"], input=json.dumps(job), text=True, check=True, capture_output=True)
     print(f"build: Kaniko job {BUILD_NS}/{name} -> {repo}:{tag}")
     try:
-        ok, deadline = False, time.time() + 5500
+        # Stop polling 120 s before the Job's own deadline (as smoke() does): at the deadline Kubernetes deletes the
+        # pod, and with it the build log printed below (11-26: images#50's timed-out build left no log).
+        ok, deadline, last_log = False, time.time() + BUILD_DEADLINE_S - 120, ""
         while time.time() < deadline:
             st = json.loads(sh("kubectl", "-n", BUILD_NS, "get", "job", name, "-o", "json")).get("status", {})
             if st.get("succeeded"):
                 ok = True; break
             if st.get("failed"):
                 break
+            # Keep the latest log tail while the pod exists: a job that hits its deadline has its pod deleted at once,
+            # and the fetch below would then come back empty (11-25/26: #43 comfyui, #50 ollama). Printed only on failure.
+            last_log = sh("kubectl", "-n", BUILD_NS, "logs", f"job/{name}", "--tail=60", check=False) or last_log
             time.sleep(30)
-        print(sh("kubectl", "-n", BUILD_NS, "logs", f"job/{name}", "--tail=60", check=False))
+        final_log = sh("kubectl", "-n", BUILD_NS, "logs", f"job/{name}", "--tail=60", check=False)
+        print(final_log)
+        if not ok and not final_log.strip() and last_log.strip():
+            print(f"build: the pod is gone; last log captured while it ran:\n{last_log}")
         if not ok:
             print(sh("kubectl", "-n", BUILD_NS, "get", "pods", "-l", f"job-name={name}", "-o", "wide", check=False))
+            if time.time() >= deadline:
+                raise SystemExit(f"build for {m['name']} did not finish within {BUILD_DEADLINE_S // 60} min (log above)")
             raise SystemExit(f"build failed for {m['name']}")
     finally:
-        sh("kubectl", "-n", BUILD_NS, "delete", "job", name, "--wait=true", "--timeout=180s", check=False)
+        sh("kubectl", "-n", BUILD_NS, "delete", "job", name, "--wait=false", check=False)
         sh("kubectl", "-n", BUILD_NS, "delete", cm, check=False)
     built = harbor.artifact(repo, tag)
     if not built:
@@ -200,35 +313,16 @@ def build(m):
     return repo, built["digest"]
 
 
-SLOT_POOL = [sys.executable, os.path.join(ROOT, "tools", "ci", "slot_pool.py")]
-
-
-def slot_acquire():
-    """Claim one CI slot (same lease protocol as RCI CI). Leaves it 'allocated'; we never deploy a stack into it."""
-    r = subprocess.run(SLOT_POOL + ["acquire", "--wait-seconds", "3600"], text=True, capture_output=True)
-    last = (r.stdout.strip().splitlines() or ["{}"])[-1]
-    slot = json.loads(last) if last.startswith("{") else {}
-    if r.returncode or slot.get("acquired") != "true":
-        raise SystemExit(f"could not claim a CI slot: {r.stdout[-300:]} {r.stderr[-300:]}")
-    print(f"slot: {slot['id']} ({slot['namespace']})")
-    return slot["namespace"]
-
-
-def slot_release(job_gone):
-    """Release only when our Job is confirmed gone; otherwise quarantine so RCI CI never gets a busy GPU slot."""
-    cmd = "release" if job_gone else "quarantined"
-    r = subprocess.run(SLOT_POOL + [cmd], text=True, capture_output=True)
-    print(f"slot: {cmd} rc={r.returncode} {r.stdout.strip()[-200:]}")
-
-
 def smoke(m, candidate):
-    ns = slot_acquire()
-    try:
-        _smoke_in(ns, m, candidate)
-    finally:
-        gone = subprocess.run(["kubectl", "-n", ns, "get", "jobs", "-l", "app.kubernetes.io/part-of=radeon-cloud-images",
-                               "-o", "name"], text=True, capture_output=True).stdout.strip() == ""
-        slot_release(gone)
+    """One GPU on the CI node, as a Job in the runner namespace.
+
+    The smoke deploys no stack, so it takes none of the RCI CI slots: a slot is a whole test stack that RCI's PR
+    checks queue for, and holding one for a single-GPU Job stopped them (11-26: one failed smoke held a slot for
+    58 minutes). The scheduler hands out the node's GPUs; a smoke that cannot get one
+    stays Pending and fails at its deadline with the reason printed.
+    """
+    wait_for_smoke_capacity()
+    _smoke_in(BUILD_NS, m, candidate)
 
 
 def _smoke_in(ns, m, candidate):
@@ -238,11 +332,12 @@ def _smoke_in(ns, m, candidate):
             f"--from-file=hk_readme_smoke.sh={ROOT}/tools/hk_readme_smoke.sh",
             f"--from-file=versions_probe.py={ROOT}/tools/versions_probe.py", "-o", "name")
     job = {"apiVersion": "batch/v1", "kind": "Job",
-           "metadata": {"name": name, "namespace": ns, "labels": {"app.kubernetes.io/part-of": "radeon-cloud-images"}},
-           "spec": {"backoffLimit": 0, "activeDeadlineSeconds": 3600, "ttlSecondsAfterFinished": 3600, "template": {"spec": {
-               "restartPolicy": "Never",
+           "metadata": {"name": name, "namespace": ns, "labels": job_labels("smoke")},
+           "spec": {"backoffLimit": 0, "activeDeadlineSeconds": 3600, "ttlSecondsAfterFinished": 3600, "template": {
+               "metadata": {"labels": job_labels("smoke")}, "spec": {
+               "restartPolicy": "Never", "automountServiceAccountToken": False,
                "nodeSelector": {"amd-oneclick.io/workload-ci": "enabled"},
-               "containers": [{"name": "smoke", "image": candidate, "command": ["/bin/bash", "-c", VERSIONS_AFTER_SMOKE],
+               "containers": [{"name": "smoke", "image": candidate, "command": ["/bin/bash", "-c", smoke_command(m)],
                                "env": [{"name": "SMOKE_MODEL_DIR", "value": "/models/Qwen2.5-0.5B-Instruct"},
                                        {"name": "HF_ENDPOINT", "value": HF_ENDPOINT},
                                        # Persistent HF cache on the CI node (seeded with Qwen3-8B and the SD1.5 fp16
@@ -258,15 +353,23 @@ def _smoke_in(ns, m, candidate):
     try:
         # Give up before the Job's activeDeadlineSeconds (3600): at the deadline Kubernetes deletes the pod and its
         # logs, so a hung smoke used to fail with no output at all (11-13 #15).
-        r = subprocess.run(["kubectl", "-n", ns, "wait", f"job/{name}", "--for=condition=complete", "--timeout=3480s"],
-                           text=True, capture_output=True)
+        # Polled, as build() does: `kubectl wait --for=condition=complete` never returns for a Job that failed, so a
+        # smoke that died in 8 seconds was waited on for the whole 58 minutes (11-26).
+        passed, deadline = False, time.time() + 3480
+        while time.time() < deadline:
+            st = json.loads(sh("kubectl", "-n", ns, "get", "job", name, "-o", "json")).get("status", {})
+            if st.get("succeeded"):
+                passed = True; break
+            if st.get("failed"):
+                break
+            time.sleep(10)
         logs = sh("kubectl", "-n", ns, "logs", f"job/{name}", "--tail=200", check=False)
         print(logs)
-        ok = r.returncode == 0 and "SMOKE PASS" in logs
+        ok = passed and "SMOKE PASS" in logs
         if ok:
             report_versions(m["name"], candidate, logs)
         if not ok:
-            # The slot namespaces keep no events, so say why before the Job is deleted (11-12: a smoke sat 30 min with no output).
+            # Say why before the Job is deleted (11-12: a smoke sat 30 min with no output).
             print("smoke did not pass; pod state:")
             print(sh("kubectl", "-n", ns, "get", "pods", "-l", f"job-name={name}", "-o",
                      "custom-columns=POD:.metadata.name,PHASE:.status.phase,NODE:.spec.nodeName,"
@@ -275,14 +378,25 @@ def _smoke_in(ns, m, candidate):
                      "SCHEDULED:.status.conditions[?(@.type=='PodScheduled')].message", check=False))
             print(sh("kubectl", "-n", ns, "describe", "pods", "-l", f"job-name={name}", check=False)[-2500:])
     finally:
-        sh("kubectl", "-n", ns, "delete", "job", name, "--wait=true", "--timeout=180s", check=False)
+        sh("kubectl", "-n", ns, "delete", "job", name, "--wait=false", check=False)
         sh("kubectl", "-n", ns, "delete", cm, check=False)
     if not ok:
         raise SystemExit(f"smoke failed for {candidate}")
 
 
 # The smoke ends with the versions probe; its RC-VERSIONS line is the source of the picker description (D-20261114-08).
-VERSIONS_AFTER_SMOKE = "/bin/bash /smoke/smoke.sh && { python3 /smoke/versions_probe.py || echo 'RC-VERSIONS {}'; }"
+# Every image: the shared SSH-environment check first (the step with_keep_env_step adds), then the image's own smoke.
+VERSIONS_AFTER_SMOKE = ("/bin/bash -c '. /smoke/smoke_lib.sh && ssh_keeps_image_env' && /bin/bash /smoke/smoke.sh"
+                        " && { python3 /smoke/versions_probe.py || echo 'RC-VERSIONS {}'; }")
+# Images that users never open as a notebook (image.yaml `notebook: false`, e.g. nginx for the platform's gateways) have
+# no sshd, so the shared SSH-environment check is skipped for them; their own smoke.sh and the versions probe still run.
+SMOKE_NON_NOTEBOOK = ("/bin/bash /smoke/smoke.sh && { python3 /smoke/versions_probe.py 2>/dev/null || echo 'RC-VERSIONS {}'; }")
+
+
+def smoke_command(m):
+    return SMOKE_NON_NOTEBOOK if str(m.get("notebook", "true")).lower() == "false" else VERSIONS_AFTER_SMOKE
+
+
 VERSIONS_RE = re.compile(r"^RC-VERSIONS (\{.*\})\s*$", re.M)
 
 
@@ -304,17 +418,17 @@ def report_versions(name, ref, logs):
 
 
 def probe(ref, name="probe"):
-    """Run only the versions probe in an existing image (no GPU, no slot): for backfilling rows released earlier."""
+    """Run only the versions probe in an existing image (no GPU): for backfilling rows released earlier."""
     if "@sha256:" not in ref:
         raise SystemExit("probe needs an image reference pinned by digest")
     job_name = f"rcimg-versions-{name}-{int(time.time())}"[:62]
-    labels = {"app.kubernetes.io/part-of": "radeon-cloud-images"}
+    labels = job_labels("probe")
     cm = sh("kubectl", "-n", BUILD_NS, "create", "configmap", job_name,
             f"--from-file=versions_probe.py={ROOT}/tools/versions_probe.py", "-o", "name").strip()
     job = {"apiVersion": "batch/v1", "kind": "Job", "metadata": {"name": job_name, "namespace": BUILD_NS, "labels": labels},
            "spec": {"backoffLimit": 0, "activeDeadlineSeconds": 2400, "ttlSecondsAfterFinished": 3600, "template": {
                "metadata": {"labels": labels},
-               "spec": {"restartPolicy": "Never",
+               "spec": {"restartPolicy": "Never", "automountServiceAccountToken": False,
                         # The CI node already holds the released images, so most probes start without a pull.
                         "nodeSelector": {"amd-oneclick.io/workload-ci": "enabled"},
                         "containers": [{"name": "probe", "image": ref,
@@ -343,7 +457,7 @@ def probe(ref, name="probe"):
         if not ok:
             print(sh("kubectl", "-n", BUILD_NS, "get", "pods", "-l", f"job-name={job_name}", "-o", "wide", check=False))
     finally:
-        sh("kubectl", "-n", BUILD_NS, "delete", "job", job_name, "--wait=true", "--timeout=180s", check=False)
+        sh("kubectl", "-n", BUILD_NS, "delete", "job", job_name, "--wait=false", check=False)
         sh("kubectl", "-n", BUILD_NS, "delete", cm, check=False)
     if not ok or not report_versions(name, ref, logs):
         raise SystemExit(f"versions probe failed for {ref}")
@@ -367,6 +481,14 @@ def main():
     ap.add_argument("--smoke-only", action="store_true", help="PR check: mirror + smoke, no rc-current move, no catalog")
     ap.add_argument("--probe", action="store_true", help="only print the versions of an existing digest (no GPU)")
     a = ap.parse_args()
+    global PULL, PUSH
+    if a.dry_run and not (PULL and PUSH):   # validation only: nothing contacts a registry
+        PULL = PULL or DRY_RUN_REGISTRY
+        PUSH = PUSH or DRY_RUN_REGISTRY
+    # GitHub cancels a run with SIGTERM. Exit normally on it, so the finally blocks delete this run's Jobs.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    if not a.dry_run:
+        reap_stale_jobs()
     if a.probe:
         failed = []
         for item in a.image.split():

@@ -5,6 +5,7 @@
 set -euo pipefail
 . "$(dirname "$0")/smoke_lib.sh"
 jupyterlab_fast_path
+openssh_baked
 no_in_image_welcome
 echo "== rocminfo"; grep -m1 -E 'gfx1100' <<<"$(rocminfo)"
 echo "== torch"
@@ -52,4 +53,5 @@ if python3 -c 'import jupyterlab' 2>/dev/null; then
 else
   echo "jupyterlab not in image (the RC launcher provides it); skipped"
 fi
+torch_gemm_floor   # fp32/bf16 matmul speed with the image defaults (TORCH_BLAS_PREFER_HIPBLASLT=0)
 echo "SMOKE PASS"
