@@ -97,8 +97,8 @@ ARG NODE_VERSION=24.11.1
 ARG NODE_SHA256=60e3b0a8500819514aca603487c254298cd776de0698d3cd08f11dba5b8289a8
 ARG NODE_MIRROR=https://npmmirror.com/mirrors/node
 ARG NPM_REGISTRY=https://registry.npmmirror.com
-ARG SUPERVISOR_SHA256=6c1e93c0ffe0e9ad5f0ed74976c3b4e56940ca6445162bb231e3abedb1bcfb30
-COPY --from=rc-artifacts/agents-supervisor@sha256:93842b6b7d42733a44c11293b1ab7e35f312ab92660cfc52edd8df3f8609ce66 /artifact/supervisor.tar /tmp/rc/supervisor.tar
+ARG SUPERVISOR_SHA256=e53e3acf051b6cfba4c0c4b4ce2beaee82906b167b7eb4eb72e6d68b6c211f15
+COPY --from=rc-artifacts/agents-supervisor@sha256:2dbecd713655134916f08bd3bb840c66e115036a5ff4c6b8f2f69f5a4472c4dc /artifact/supervisor.tar /tmp/rc/supervisor.tar
 COPY add_agents.sh fetch.py npm-agents.package.json npm-agents.package-lock.json npm-dsh.package.json npm-dsh.package-lock.json /tmp/rc/
 RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL:-$PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_agents.sh && rm -rf /tmp/rc
 #    strata is unchanged by the Agents layer: the same libraries, the same files as add_strata.sh recorded.
