@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build strata-dsv41 for gfx1100 only (Kaniko: 16 CPU, 48Gi, 90 min, no GPU).
+# Build strata-dsv41 for gfx1100 only (Kaniko: 16 CPU, 48Gi, 180 min, no GPU).
 #   sh build_dsv41.sh <strata-src> <llama.cpp-src> <out-dir>
 # COMMIT comes from the Dockerfile ARG STRATA_COMMIT (the v0.2.13 pin).
 set -eu

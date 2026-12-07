@@ -38,7 +38,9 @@ RUN set -e \
  && install -m 644 /tmp/rc/models.yaml /tmp/rc/rc_strata.py /tmp/rc/README.md /opt/rc-strata/ \
  && install -m 755 /tmp/rc/strata-serve /tmp/rc/check_manifest.py /usr/local/bin/ \
  && ln -sf /usr/local/bin/strata-serve /opt/rc-strata/strata-serve \
- && /opt/strata/terminal/bin/strata --version > /opt/rc-strata/VERSION \
+ && v=$(/opt/strata/terminal/bin/strata --version) && v=${v#strata } && v=${v%% *} \
+ && { printf '%s\n' "$v" | grep -Eqx '[0-9]+(\.[0-9]+){2,3}' || { echo "unexpected strata --version: $v"; exit 1; }; } \
+ && printf '%s\n' "$v" > /opt/rc-strata/VERSION \
  && /opt/strata/terminal/python/bin/python3 /tmp/rc/patch_entrypoint.py /opt/strata/entrypoint.sh \
  && install -m 755 /tmp/rc-dsv41-rocminfo "$(dirname "$exe")/rocminfo" \
  && printf '%s\n' '#!/bin/sh' "LD_LIBRARY_PATH=$(dirname "$exe"):\${LD_LIBRARY_PATH:-} exec $(dirname "$exe")/rocminfo \"\$@\"" > /usr/local/bin/rocminfo \
@@ -55,6 +57,12 @@ RUN apt-get update \
       python3-pip=24.0+dfsg-1ubuntu1.3 \
  && printf '[global]\nbreak-system-packages = true\n' > /etc/pip.conf \
  && rm -rf /var/lib/apt/lists/*
+
+# OpenSSH server baked in, so Radeon Cloud's SSH setup finds sshd and skips its launch-time apt install
+# (which depends on the Ubuntu archive being fast from the cluster). Host keys are generated per instance.
+ARG APT_MIRROR=mirrors.aliyun.com
+COPY add_openssh.sh /tmp/add_openssh.sh
+RUN sh /tmp/add_openssh.sh && rm -f /tmp/add_openssh.sh
 
 # Radeon Cloud's launch step pip-installs JupyterLab into any image that lacks a compatible one (18-188 s per launch).
 # Bake it in, pinned, without changing anything already installed (add_jupyterlab.sh; the smoke verifies both).

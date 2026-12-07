@@ -1,10 +1,12 @@
 #!/bin/bash
-# Smoke for strata-rdna3 on one W7900D, 48Gi, 1h. JupyterLab fast path, gfx1100, --list and
+# Smoke for strata-rdna3 on one W7900D, 48Gi, 1h. The shared SSH-environment check runs first
+# (tools/release.py). Here: JupyterLab fast path, sshd baked in, gfx1100, --list and
 # --plan for every preset, then a mandatory serve + completion of qwen3.6-35b-a3b-q4
 # (1 GPU, 22.9 GB, resumable via /hf-cache). Last line must be SMOKE PASS.
 set -euo pipefail
 . "$(dirname "$0")/smoke_lib.sh"
 jupyterlab_fast_path
+openssh_baked
 no_in_image_welcome
 grep -m1 -E 'gfx1100' <<<"$(rocminfo)"
 command -v strata-serve >/dev/null

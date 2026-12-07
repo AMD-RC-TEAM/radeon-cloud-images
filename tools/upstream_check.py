@@ -60,7 +60,8 @@ def main():
         y = open(os.path.join(d, "image.yaml")).read()
         rx = re.search(r"^\s+tag_regex:\s*'([^']+)'", y, re.M).group(1)
         dfp = os.path.join(d, "Dockerfile"); df = open(dfp).read()
-        cur = re.search(r"^FROM\s+(?P<registry>[^/\s]+)/(?P<repo>\S+?):(?P<tag>[^:@/\s]+)@(?P<digest>sha256:[0-9a-f]{64})", df, re.M)
+        # The last FROM is the image's upstream (earlier FROMs are build stages), as in release.py parse().
+        cur = ([None] + list(re.finditer(r"^FROM\s+(?P<registry>[^/\s]+)/(?P<repo>\S+?):(?P<tag>[^:@/\s]+)@(?P<digest>sha256:[0-9a-f]{64})", df, re.M)))[-1]
         if not cur:
             print(f"{image}: no pinned FROM line"); continue
         registry, repo = cur["registry"], cur["repo"]

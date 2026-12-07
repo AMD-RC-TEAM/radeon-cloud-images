@@ -86,7 +86,8 @@ the headline, until that is written (this paragraph). No hashes were invented.
 
 ## Smoke
 
-CI (1× W7900D, 48Gi, 1h) checks JupyterLab, gfx1100 `rocminfo`, `strata-serve --list`, `--plan` for every preset
+CI (1× W7900D, 48Gi, 1h) first runs the shared SSH-environment check (`ssh_keeps_image_env`, every image), then
+checks JupyterLab, the baked-in SSH server (`add_openssh.sh`, `openssh_baked`), gfx1100 `rocminfo`, `strata-serve --list`, `--plan` for every preset
 including the `*-fast` names, then a mandatory serve and completion of `qwen3.6-35b-a3b-q4` with
 `STRATA_MODELS_ROOT=/hf-cache/strata-models`. Health answering is not enough: the server must return a completion.
 The 22.9 GB file downloads once, resumably, and later runs reuse it.
