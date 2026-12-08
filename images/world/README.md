@@ -14,15 +14,14 @@ app, apply one patch.
 | Input | What | From |
 |---|---|---|
 | `FROM` | `docker.io/rocm/pytorch:rocm7.2.1_ubuntu24.04_py3.12_pytorch_release_2.9.1`, the public base the runtime's torch links against: ROCm 7.2.1, Python 3.12.3, Ubuntu 24.04, as read in wm4's image | pinned by digest |
-| `rc-artifacts/world-runtime` | one tar: `/opt/venv`, `/opt/sglang-src`, `/opt/abot-world` (ABot-World `bb5303eb`), hk-dsl 0.9.24, without antlr4 | exported from wm4's serving image `sglang-radeon-abot@sha256:6adb0654b144977d682b944690b8b16b462030e75e9d07c7c9635d087836bb02` |
-| `rc-artifacts/world-hk-pin` | one tar: wm6's `hkcache-pin` (hk's GEMM decisions for the shard sizes, `WM6_HK_MIN_M=512`), without `rank*` | the pinned cache the running world-app uses |
+| `creative-apps/artifacts/world-runtime` | one tar: `/opt/venv`, `/opt/sglang-src`, `/opt/abot-world` (ABot-World `bb5303eb`), hk-dsl 0.9.24, without antlr4 | exported from wm4's serving image `sglang-radeon-abot@sha256:6adb0654b144977d682b944690b8b16b462030e75e9d07c7c9635d087836bb02` |
+| `creative-apps/artifacts/world-hk-pin` | one tar: wm6's `hkcache-pin` (hk's GEMM decisions for the shard sizes, `WM6_HK_MIN_M=512`), without `rank*` | the pinned cache the running world-app uses |
 | `wheels/antlr4_python3_runtime-4.9.3-py3-none-any.whl` | omegaconf's antlr4, which PyPI has only as an sdist | built once, below |
 | `app/` | cr13's `world_app/` and page, wm2's `hk_route.py`, wm6's `ulysses.py` and `pin.py`, `start.sh` without the download and the seed copy | source |
 | `kwin.patch` | wm4's window-key RoPE cache against Iris's `causal_model.py`, off unless `ABOT_KWIN_CACHE=1` | source |
 
-The tars are made with `tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --exclude='antlr4*'
---exclude=__pycache__` (hk-pin also `--exclude='./rank*'`), so the same image gives the same sha256. On 12-08 they
-were made in a CPU-only Pod of that image on rc (hk-pin mounted read-only from the node), twice each:
+The tars are reproducible (below, "How the runtime was exported"): the same image gives the same sha256. On 12-08
+each was made twice in a CPU-only Pod of that image on rc:
 
 | Tar | sha256 | Size |
 |---|---|---|
@@ -38,10 +37,30 @@ in a throwaway `python:3.12-slim` with `setuptools==69.5.1`, `wheel==0.43.0` and
 gave the same file, sha256 `d2602315d7b74ccc7096d3be972280426f1bf5b701603092409fca2d29a21da2`. Its `setup.py` ran
 there, never in this build.
 
+## How the runtime was exported
+
+The export script and sums are kept with the work report (`reports/cr29/artifacts/export.sh`, `SHA256SUMS`):
+
+- source: a Pod of `sglang-radeon-abot@sha256:6adb0654b144977d682b944690b8b16b462030e75e9d07c7c9635d087836bb02`
+  (the image the running world-app is built on), CPU only; hk-pin is the node's `/tmp/abot-world-wm6/hkcache-pin`
+  mounted read-only at `/seed/hk`;
+- `world-runtime.tar`: `tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner '--exclude=antlr4*'
+  --exclude=__pycache__ -C / -cf - opt/venv opt/sglang-src opt/abot-world`, with the image's own `tar`;
+- `world-hk-pin.tar`: the same flags, `-C /seed/hk --exclude='./rank*' -cf - .`;
+- excluded: every path matching `antlr4*` (it comes from the wheel), every `__pycache__`, and hk-pin's per-rank
+  copies `rank*`. Nothing else under the three directories is left out.
+
+The build only unpacks the tars. The one other change to their files is `kwin.patch`, applied with `patch`; nothing
+from `world_app`, ABot-World or SGLang runs.
+
 ## Pending
 
-Both inputs carry zero digests in `COPY --from`: they are filled in once the two tars are on Harbor as
-`rc-artifacts/world-runtime` and `rc-artifacts/world-hk-pin`. The build checks the tars against the sha256 above
+The image is built by the separate apps job of radeon-cloud-images#97 (no push credential in the build, pushes only
+to `creative-apps/*`), not by `pr-check`/`release`; `release.py` rewrites only `rc-artifacts/`, so it can't build this
+Dockerfile. rc-images pushes the two inputs as single-file images `creative-apps/artifacts/world-runtime` and
+`creative-apps/artifacts/world-hk-pin`: we hand over the tars and sha256 in-cluster, rc-images checks and pushes them.
+`world-runtime.tar` is remade for that in a Pod of the same image with the same command and must give the sum above.
+Until then both carry zero digests in `COPY --from`. The build checks the tars against the sha256 above
 (`WORLD_RUNTIME_SHA256`, `WORLD_HK_PIN_SHA256`), so a remade tar must match them byte for byte.
 
 ## Smoke
