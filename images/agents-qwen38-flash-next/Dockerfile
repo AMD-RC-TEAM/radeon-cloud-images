@@ -87,7 +87,7 @@ RUN echo "${GGUF_PY_SHA256}  /tmp/rc/gguf-py.tar" | sha256sum -c - && \
 # 3. The harnesses and the supervisor (add_agents.sh). Versions as Radeon-Cloud-Agents deploy/direct/render.py VERSIONS.
 #    The supervisor artifact is built in Radeon-Cloud-Agents (deploy/artifact/build.py: src/radeon_agents, web/ and the
 #    Python lock of one commit, as one tar with a fixed sha256) and pushed to Harbor as rc-artifacts/agents-supervisor.
-#    Current: agents-supervisor:0.1.0-99ebe99 (Radeon-Cloud-Agents commit 99ebe99). To update, rebuild the artifact from the
+#    Current: agents-supervisor:0.1.0-503dae6 (Radeon-Cloud-Agents commit 503dae6). To update, rebuild the artifact from the
 #    new commit, push it the same way, and change the digest and SUPERVISOR_SHA256 together.
 ARG CLAUDE_VERSION=2.1.336
 ARG CODEX_VERSION=0.174.0
@@ -97,8 +97,8 @@ ARG NODE_VERSION=24.11.1
 ARG NODE_SHA256=60e3b0a8500819514aca603487c254298cd776de0698d3cd08f11dba5b8289a8
 ARG NODE_MIRROR=https://npmmirror.com/mirrors/node
 ARG NPM_REGISTRY=https://registry.npmmirror.com
-ARG SUPERVISOR_SHA256=79b386ed4d473281b0665c80e55f80613f90c8699ffb04995417d1735f9559cb
-COPY --from=rc-artifacts/agents-supervisor@sha256:c8c3f62449a7b24adae7a18c1dbf3ed1ddb198e9db4f66e2ce711300a9534add /artifact/supervisor.tar /tmp/rc/supervisor.tar
+ARG SUPERVISOR_SHA256=3b9dde8d196a2afdf72d8cc1504d53447280deb656ee0d0cf4f12f1e165aa197
+COPY --from=rc-artifacts/agents-supervisor@sha256:55ec8c2c817ad0680f32ae3fa0e6ae1cb55a4b42a65be81027b1f11aa5d427b9 /artifact/supervisor.tar /tmp/rc/supervisor.tar
 COPY add_agents.sh fetch.py npm-agents.package.json npm-agents.package-lock.json npm-dsh.package.json npm-dsh.package-lock.json /tmp/rc/
 RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL:-$PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_agents.sh && rm -rf /tmp/rc
 #    strata is unchanged by the Agents layer: the same libraries, the same files as add_strata.sh recorded.
