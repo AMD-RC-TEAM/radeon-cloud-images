@@ -3,7 +3,7 @@
 # checks what the image brings, as its non-root user:
 #  1. GPU visible to torch, the ROCm of the base matches the runtime's torch (HIP version as in wm4's image), GEMM speed.
 #  2. The app's imports, antlr4 from the pinned wheel (not from the runtime input), the checkpoint link, torch.load's
-#     weights_only default.
+#     weights_only default, and no explicit non-weights_only load in ABot-World, the app or SGLang.
 #  3. hk's pinned decisions in the image, and nothing that downloads: no HF_ENDPOINT, no fetch in start.sh.
 set -euo pipefail
 . "$(dirname "$0")/smoke_lib.sh"
@@ -44,5 +44,11 @@ test -x /opt/world-app/start.sh
 ! grep -nE 'hf_hub_download|snapshot_download|/seed|wm6\.pin|HF_ENDPOINT' /opt/world-app/start.sh \
   || { echo "FAIL: start.sh downloads or times"; exit 1; }
 echo "hk decisions in the image, start.sh without fetch: ok"
+# no load path that takes a pickle as code; SGLang's pickle.load(s) on its own IPC isn't a file load
+! grep -rnE --include='*.py' 'weights_only *= *False|pickle\.load\(|pickle_module *=' /opt/abot-world /opt/world-app \
+  || { echo "FAIL: a non-weights_only load in ABot-World or the app"; exit 1; }
+! grep -rnE --include='*.py' 'weights_only *= *False|pickle_module *=' /opt/sglang-src \
+  || { echo "FAIL: a non-weights_only load in SGLang"; exit 1; }
+echo "every torch.load weights_only: ok"
 torch_gemm_floor   # fp32/bf16 matmul speed with TORCH_BLAS_PREFER_HIPBLASLT=0
 echo "SMOKE PASS"

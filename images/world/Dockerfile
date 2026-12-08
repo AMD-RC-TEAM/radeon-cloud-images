@@ -4,7 +4,7 @@
 # nothing here or at start downloads anything.
 #
 # The build runs no app code: it checks sha256 and unpacks two Harbor build inputs, installs one wheel with
-# --no-deps --no-index, copies the app and applies one patch. README.md says what the inputs are and how to remake them.
+# --no-deps --no-index, copies the app and applies two patches. README.md says what the inputs are and how to remake them.
 #
 # Built by the apps job of radeon-cloud-images#97, which points creative-apps/ at Harbor; not by release.py. Not built
 # yet: the two inputs carry zero digests until rc-images has pushed them (README.md, "Pending").
@@ -42,10 +42,14 @@ RUN /opt/venv/bin/pip install --no-cache-dir --no-deps --no-index --require-hash
 # 4. The app (cr13's world_app and page, wm2's hk_route, wm6's ulysses and pin) and wm4's kwin.patch against the
 #    image's causal_model.py; the patch does nothing unless ABOT_KWIN_CACHE=1. The checkpoint link is where Iris's
 #    relative config paths look; the pod mounts the store's version there.
-COPY kwin.patch /tmp/world/kwin.patch
+#    t5-weights-only.patch makes the T5 encoder load like the other three checkpoint pickles, with weights_only=True
+#    (its data.pkl only names OrderedDict, BFloat16Storage and _rebuild_tensor_v2; README.md).
+COPY kwin.patch t5-weights-only.patch /tmp/world/
 COPY app/ /opt/world-app/
 RUN patch /opt/abot-world/abot_world/iris/wan/modules/causal_model.py /tmp/world/kwin.patch \
  && grep -q _KWIN_CACHE_ENABLED /opt/abot-world/abot_world/iris/wan/modules/causal_model.py \
+ && patch /opt/abot-world/abot_world/iris/utils/wan_wrapper.py /tmp/world/t5-weights-only.patch \
+ && ! grep -q weights_only=False /opt/abot-world/abot_world/iris/utils/wan_wrapper.py \
  && mkdir -p /opt/abot-world/checkpoints \
  && ln -s /models/ABot-World-0-5-5B-Iris /opt/abot-world/checkpoints/ABot-World-0-5-5B-Iris \
  && chmod 0755 /opt/world-app/start.sh \

@@ -9,7 +9,7 @@ with Kaniko) rebuilt the way this repository builds. Creative Factory deploys `r
 ## What the build does
 
 It runs no app code: check sha256 and unpack, install one wheel with `--no-deps --no-index --require-hashes`, copy the
-app, apply one patch.
+app, apply two patches.
 
 | Input | What | From |
 |---|---|---|
@@ -19,6 +19,7 @@ app, apply one patch.
 | `wheels/antlr4_python3_runtime-4.9.3-py3-none-any.whl` | omegaconf's antlr4, which PyPI has only as an sdist | built once, below |
 | `app/` | cr13's `world_app/` and page, wm2's `hk_route.py`, wm6's `ulysses.py` and `pin.py`, `start.sh` without the download and the seed copy | source |
 | `kwin.patch` | wm4's window-key RoPE cache against Iris's `causal_model.py`, off unless `ABOT_KWIN_CACHE=1` | source |
+| `t5-weights-only.patch` | Iris's `wan_wrapper.py:67` loads the T5 encoder with `weights_only=True` instead of `False` | source |
 
 The tars are reproducible (below, "How the runtime was exported"): the same image gives the same sha256. On 12-08
 each was made twice in a CPU-only Pod of that image on rc:
@@ -50,8 +51,18 @@ The export script and sums are kept with the work report (`reports/cr29/artifact
 - excluded: every path matching `antlr4*` (it comes from the wheel), every `__pycache__`, and hk-pin's per-rank
   copies `rank*`. Nothing else under the three directories is left out.
 
-The build only unpacks the tars. The one other change to their files is `kwin.patch`, applied with `patch`; nothing
-from `world_app`, ABot-World or SGLang runs.
+The build only unpacks the tars. The only other changes to their files are `kwin.patch` and `t5-weights-only.patch`,
+applied with `patch`; nothing from `world_app`, ABot-World or SGLang runs.
+
+## The four pickles in the checkpoint
+
+Every one is opened by `torch.load` with `weights_only=True` (torch 2.9.1's default, or passed), and `smoke.sh` fails on
+an explicit `weights_only=False`, `pickle.load(` or `pickle_module=` under `/opt/abot-world` and `/opt/world-app`, and
+on `weights_only=False` or `pickle_module=` under `/opt/sglang-src`. The T5 encoder was the one explicit
+`weights_only=False` (`abot_world/iris/utils/wan_wrapper.py:67`), hence `t5-weights-only.patch`. Its `data.pkl`, read
+on 12-08 from Hugging Face at `d2a58150` with HTTP range requests (LFS sha256 `7cace0da…fd81d`, as pinned on the model
+store), names only `collections.OrderedDict`, `torch.BFloat16Storage` and `torch._utils._rebuild_tensor_v2`, and
+torch 2.9.1's weights_only unpickler loads it (242 bf16 tensors), so the change doesn't refuse the real file.
 
 ## Pending
 
