@@ -7,12 +7,24 @@ base image's own tar (LC_ALL=C TZ=UTC tar --numeric-owner --utc -tvf X), so this
 Each member must be a file, directory, symlink or hard link, without setuid/setgid; its name must be relative, without
 `..`, inside a --dir once joined to --root, listed once, and not under a symlink of the tar. A symlink must resolve,
 following the tar's own symlinks the way the kernel does, inside a --dir, or be one of the exact --link pairs (the
-venv's interpreter is the base's). A hard link must name an earlier regular file of the tar.
+venv's interpreter is the base's). A hard link must name an earlier regular file of the tar. ` -> ` and ` link to `
+may appear only between a link's name and target, and a backslash only as one of the listing's escapes.
 Runs with the base's /usr/bin/python3 -I -S: nothing from the tar is imported or executed.
 """
 import argparse, re, sys
 
 LINE = re.compile(r"^(?P<mode>\S{10}) \d+/\d+ +\S+ \d{4}-\d\d-\d\d \d\d:\d\d (?P<rest>.*)$")
+ESCAPE = re.compile(r"\\(?:[\\abfnrtv]|([0-3][0-7]{2}))|\\")
+
+
+def escaped(s):
+    """Whether every backslash in `s` starts an escape GNU tar's listing uses: \\\\, a letter, or three octal digits of
+    a byte that is not printable ASCII. Then `/`, `.`, ` -> ` only ever appear as themselves and two names are the
+    same in the listing exactly when they are the same in the tar."""
+    for m in ESCAPE.finditer(s):
+        if m[0] == "\\" or (m[1] and 0x20 <= int(m[1], 8) <= 0x7e):
+            return False
+    return True
 
 
 def inside(path, dirs):
@@ -79,11 +91,14 @@ def check(lines, root, dirs, allowed):
         if mode[6] in "sS":
             errors.append(f"{rest}: setgid")
         sep = {"l": " -> ", "h": " link to "}.get(kind)
+        if [s for s in (" -> ", " link to ") for _ in range(rest.count(s))] != ([sep] if sep else []):
+            errors.append(f"{rest}: can't tell the name from the link target")
+            continue
         if sep:
-            if rest.count(sep) != 1:
-                errors.append(f"{rest}: can't tell the name from the link target")
-                continue
             rest, target = rest.split(sep)
+        if not escaped(rest) or (target is not None and not escaped(target)):
+            errors.append(f"{line}: a backslash not as GNU tar escapes it")
+            continue
         name = rest
         if name.startswith("/"):
             errors.append(f"{name}: absolute name")

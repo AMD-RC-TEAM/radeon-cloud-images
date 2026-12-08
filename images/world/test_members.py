@@ -25,9 +25,23 @@ def check(entries, args=RUNTIME):
                 t.addfile(ti, io.BytesIO(data) if ti.type == tarfile.REGTYPE else None)
         listing = subprocess.run(["tar", "--numeric-owner", "--utc", "-tvf", path], check=True, capture_output=True,
                                  env={"LC_ALL": "C", "TZ": "UTC", "PATH": os.environ["PATH"]}).stdout
+    return run(listing, args)
+
+
+def run(listing, args):
     r = subprocess.run([sys.executable, "-I", "-S", os.path.join(HERE, "members.py"), *args], input=listing,
                        capture_output=True)
     return r.returncode, (r.stdout + r.stderr).decode()
+
+
+def listed(lines, args=RUNTIME):
+    """members.py on listing lines GNU tar would never print, after the listing of VENV."""
+    return run(("\n".join(VENV_LINES + lines) + "\n").encode(), args)
+
+
+VENV_LINES = ["drwxr-xr-x 0/0               0 1970-01-01 00:00 opt/venv/",
+              "drwxr-xr-x 0/0               0 1970-01-01 00:00 opt/venv/bin/",
+              "drwxr-xr-x 0/0               0 1970-01-01 00:00 opt/venv/lib/"]
 
 
 VENV = [entry("opt/venv/", tarfile.DIRTYPE, mode=0o755), entry("opt/venv/bin/", tarfile.DIRTYPE, mode=0o755),
@@ -50,8 +64,9 @@ class Members(unittest.TestCase):
             entry("opt/venv/bin/python3", tarfile.SYMTYPE, "python3.12"),
             entry("opt/venv/bin/accelerate", mode=0o755, data=b"#!/opt/venv/bin/python3\n"),
             entry("opt/venv/lib64", tarfile.SYMTYPE, "lib"),
-            entry("opt/venv/lib/a b -> c.txt", data=b"x"),
+            entry("opt/venv/lib/a b.txt", data=b"x"),
             entry("opt/venv/lib/\u00e9.txt", data=b"x"),
+            entry("opt/venv/lib/FONLY__\uff0abf16.aks2", data=b"x"),
             entry("opt/venv/lib/hard", tarfile.LNKTYPE, "opt/venv/lib/\u00e9.txt"),
             entry("opt/sglang-src/", tarfile.DIRTYPE, mode=0o755),
             entry("opt/sglang-src/up", tarfile.SYMTYPE, "../abot-world/x"),
@@ -103,6 +118,25 @@ class Members(unittest.TestCase):
 
     def test_a_name_listed_twice_is_refused(self):
         self.refused(VENV + [entry("opt/venv/a", data=b"x"), entry("opt/venv/a", tarfile.SYMTYPE, "/etc")], "twice")
+
+    def test_tar_escapes_are_accepted_and_anything_else_with_a_backslash_is_refused(self):
+        self.ok(VENV + [entry("opt/venv/a\\b", data=b"x"), entry("opt/venv/c\nd", data=b"x"),
+                        entry("opt/venv/e\x7f\x1b", data=b"x"), entry("opt/venv/l", tarfile.SYMTYPE, "a\\b")])
+        for name in ("opt/venv/a\\x", "opt/venv/\\056\\056/x", "opt/venv/\\057etc", "opt/venv/a\\", "opt/venv/\\12"):
+            code, out = listed([f"-rw-r--r-- 0/0               1 1970-01-01 00:00 {name}"])
+            self.assertEqual(code, 1, name)
+            self.assertIn("not as GNU tar escapes it", out)
+        code, out = listed(["lrwxrwxrwx 0/0               0 1970-01-01 00:00 opt/venv/l -> \\056\\056/\\056\\056/etc"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("not as GNU tar escapes it", out)
+
+    def test_an_arrow_outside_the_link_field_is_refused(self):
+        self.refused(VENV + [entry("opt/venv/a -> b", data=b"x")], "can't tell the name from the link target")
+        self.refused(VENV + [entry("opt/venv/a link to b", data=b"x")], "can't tell the name from the link target")
+        self.refused(VENV + [entry("opt/venv/d -> e/", tarfile.DIRTYPE, mode=0o755)], "can't tell")
+        self.refused(VENV + [entry("opt/venv/a link to b", tarfile.SYMTYPE, "c")], "can't tell")
+        self.refused(VENV + [entry("opt/venv/f", data=b"x"),
+                             entry("opt/venv/a -> b", tarfile.LNKTYPE, "opt/venv/f")], "can't tell")
 
     def test_hk_pin_stays_under_its_dir(self):
         self.ok([entry("./", tarfile.DIRTYPE, mode=0o755), entry("./autotune/", tarfile.DIRTYPE, mode=0o700),

@@ -45,6 +45,11 @@ name is relative, without `..`, listed once, not under a symlink of the tar, and
 following the tar's own symlinks as the kernel does; every hard link names an earlier regular file. The one symlink
 allowed out is the venv's interpreter, `/opt/venv/bin/python3.12 -> /usr/bin/python3.12`, the base's python (the
 venv was made with `python3.12 -m venv`). `world-runtime.tar` also must not list anything named antlr4.
+So that the listing and the extraction agree on every name, `members.py` also refuses ` -> ` or ` link to ` anywhere
+but between a link's name and its target, and any backslash in a name or target other than the escapes GNU tar's
+listing writes: `\\`, `\n` and the other C letters, or three octal digits of a byte that is not printable ASCII
+(9,327 of torch's aotriton files are named with `＊`, listed as `\357\274\212`). With those, `/`, `.` and the arrows
+only ever appear as themselves, and two names are equal in the listing exactly when they are equal in the tar.
 
 | Listing | sha256 |
 |---|---|
