@@ -113,9 +113,11 @@ RUN ldd /opt/b0/current/bin/strata | awk '$2 == "=>" && $3 ~ /^\// {print $1, $3
 # settings are not ENV here: the supervisor passes B0_MODEL, B0_HOST, B0_PORT and B0_LOG itself, and starts run.sh from
 # its own copy of /opt/b0/current with the slots and context of the Agents catalog written in
 # (Radeon-Cloud-Agents supervisor/strata_serve.py; /opt/b0 itself is never changed). No STRATA_ALLOWED_HOSTS, unlike
-# images/strata-qwen38, which needs it because jupyter-server-proxy forwards the instance's public Host: in an agent's
-# pod the only client is the supervisor's own loopback request, so the Host is the loopback literal the server already
-# accepts (s-041, 12-02).
+# images/strata-qwen38, which needs it because jupyter-server-proxy forwards the instance's public Host. Strata is
+# always called by its loopback address here: in an agent's pod by the supervisor's own endpoint, and in a model pod
+# (strata_serve, which CPU agents call over the network) by the gate in front of it, which listens on the pod's port,
+# passes on only the inference routes and calls Strata at 127.0.0.1 (Radeon-Cloud-Agents supervisor/model_gate.py,
+# from 0.1.0-503dae6; s-041, 12-08).
 ENV PATH=/opt/agents/bin:${PATH} \
     AGENTS_SSH_PORT=2222 \
     B0_APP=/opt/strata/control B0_PY=/opt/strata/venv/bin/python STRATA_GGUF_PY=/opt/strata/gguf-py \

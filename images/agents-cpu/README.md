@@ -33,5 +33,6 @@ and the supervisor artifact. `tools/release.py` sends one image folder as the bu
 read one copy; `tools/check_agents_shared.py` (PR check) fails when the copies differ. Change both. Harness and
 supervisor updates: see the README of `images/agents-qwen38-flash-next`.
 
-What the smoke proves and does not: see the header of `smoke.sh`. The smoke Job asks for a GPU as for every image; this
-image does not use it.
+What the smoke proves and does not: see the header of `smoke.sh`. `image.yaml` sets `smoke_gpu: false`: the smoke Job asks for no
+GPU, skips the wait for a GPU smoke slot and is labelled `radeon-cloud-images/kind=smoke-cpu`, so it is not counted
+against the GPU smokes' cap either.

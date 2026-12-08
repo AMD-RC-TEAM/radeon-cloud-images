@@ -293,15 +293,17 @@ def smoke_gpu(m):
 
 def _smoke_in(ns, m, candidate):
     gpu = {"amd.com/gpu": "1"} if smoke_gpu(m) else {}
+    # A smoke without a GPU gets a kind of its own, so wait_for_smoke_capacity (kind=smoke) counts GPU smokes only.
+    kind = "smoke" if gpu else "smoke-cpu"
     name = f"rcimg-smoke-{m['name']}-{int(time.time())}"[:62]
     cm = sh("kubectl", "-n", ns, "create", "configmap", name, f"--from-file=smoke.sh={m['dir']}/smoke.sh",
             f"--from-file=smoke_lib.sh={ROOT}/tools/smoke_lib.sh",
             f"--from-file=hk_readme_smoke.sh={ROOT}/tools/hk_readme_smoke.sh",
             f"--from-file=versions_probe.py={ROOT}/tools/versions_probe.py", "-o", "name")
     job = {"apiVersion": "batch/v1", "kind": "Job",
-           "metadata": {"name": name, "namespace": ns, "labels": job_labels("smoke")},
+           "metadata": {"name": name, "namespace": ns, "labels": job_labels(kind)},
            "spec": {"backoffLimit": 0, "activeDeadlineSeconds": 3600, "ttlSecondsAfterFinished": 3600, "template": {
-               "metadata": {"labels": job_labels("smoke")}, "spec": {
+               "metadata": {"labels": job_labels(kind)}, "spec": {
                "restartPolicy": "Never", "automountServiceAccountToken": False,
                "nodeSelector": {"amd-oneclick.io/workload-ci": "enabled"},
                # GPU nodes' video (44) and render (993) groups: an image with a non-root USER (doodle) needs them to open

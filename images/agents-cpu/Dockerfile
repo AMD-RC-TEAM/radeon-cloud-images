@@ -26,7 +26,10 @@ ARG AGENTS_PIP_INDEX_URL=https://repo.huaweicloud.com/repository/pypi/simple/
 #    set images/agents-qwen38-flash-next adds to its ROCm base, which already has Python).
 #    For an agent's shell (the bare Ubuntu image has almost nothing): python3-pip, make, gcc, g++, wget, unzip, zip, jq,
 #    less, nano, procps, file. e2fsprogs: the pod's init container formats the agent's temporary disk (mkfs.ext4), as in
-#    RCI's notebook pods. A modest set: anything else an agent can install itself (it is root; apt works).
+#    RCI's notebook pods. A modest set: anything else an agent can install itself (it is root). apt keeps the
+#    image's archive.ubuntu.com / security.ubuntu.com sources (APT_MIRROR is a build arg and changes only the build's
+#    copy) and reaches them through the agent pod's HTTP proxy, the site's notebook egress proxy, whose allowlist has
+#    .ubuntu.com (RC-2, 12-08 09:31Z: apt-get update 34 s, install 4 s; .mirrors.huaweicloud.com is also allowed, 3 s).
 #    add_packages.sh, add_openssh.sh, add_agents.sh, fetch.py and the npm-* files are the same files as in
 #    images/agents-qwen38-flash-next (tools/release.py sends one image folder as the build context, so they cannot be
 #    shared); tools/check_agents_shared.py fails the PR check when the two copies differ.
