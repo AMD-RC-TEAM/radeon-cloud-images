@@ -57,8 +57,9 @@ applied with `patch`; nothing from `world_app`, ABot-World or SGLang runs.
 ## The four pickles in the checkpoint
 
 Every one is opened by `torch.load` with `weights_only=True` (torch 2.9.1's default, or passed), and `smoke.sh` fails on
-an explicit `weights_only=False`, `pickle.load(` or `pickle_module=` under `/opt/abot-world` and `/opt/world-app`, and
-on `weights_only=False` or `pickle_module=` under `/opt/sglang-src`. The T5 encoder was the one explicit
+an explicit `weights_only=False`, `pickle.load(`, `pickle_module=` or numpy's `allow_pickle=True` under
+`/opt/abot-world` and `/opt/world-app`, and on `weights_only=False`, `pickle_module=` or `allow_pickle=True` under
+`/opt/sglang-src`. The T5 encoder was the one explicit
 `weights_only=False` (`abot_world/iris/utils/wan_wrapper.py:67`), hence `t5-weights-only.patch`. Its `data.pkl`, read
 on 12-08 from Hugging Face at `d2a58150` with HTTP range requests (LFS sha256 `7cace0da…fd81d`, as pinned on the model
 store), names only `collections.OrderedDict`, `torch.BFloat16Storage` and `torch._utils._rebuild_tensor_v2`, and

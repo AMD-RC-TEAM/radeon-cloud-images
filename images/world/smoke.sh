@@ -44,10 +44,11 @@ test -x /opt/world-app/start.sh
 ! grep -nE 'hf_hub_download|snapshot_download|/seed|wm6\.pin|HF_ENDPOINT' /opt/world-app/start.sh \
   || { echo "FAIL: start.sh downloads or times"; exit 1; }
 echo "hk decisions in the image, start.sh without fetch: ok"
-# no load path that takes a pickle as code; SGLang's pickle.load(s) on its own IPC isn't a file load
-! grep -rnE --include='*.py' 'weights_only *= *False|pickle\.load\(|pickle_module *=' /opt/abot-world /opt/world-app \
+# no load path that takes a pickle as code (torch or numpy); SGLang's pickle.load(s) on its own IPC isn't a file load
+! grep -rnE --include='*.py' 'weights_only *= *False|pickle\.load\(|pickle_module *=|allow_pickle *= *True' \
+    /opt/abot-world /opt/world-app \
   || { echo "FAIL: a non-weights_only load in ABot-World or the app"; exit 1; }
-! grep -rnE --include='*.py' 'weights_only *= *False|pickle_module *=' /opt/sglang-src \
+! grep -rnE --include='*.py' 'weights_only *= *False|pickle_module *=|allow_pickle *= *True' /opt/sglang-src \
   || { echo "FAIL: a non-weights_only load in SGLang"; exit 1; }
 echo "every torch.load weights_only: ok"
 torch_gemm_floor   # fp32/bf16 matmul speed with TORCH_BLAS_PREFER_HIPBLASLT=0
