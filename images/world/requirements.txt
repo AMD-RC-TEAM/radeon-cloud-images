@@ -1,2 +1,0 @@
-# Installed with --no-deps --no-index --require-hashes from wheels/ (README.md: how the wheel was built).
-antlr4-python3-runtime==4.9.3 --hash=sha256:d2602315d7b74ccc7096d3be972280426f1bf5b701603092409fca2d29a21da2

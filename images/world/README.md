@@ -8,18 +8,23 @@ with Kaniko) rebuilt the way this repository builds. Creative Factory deploys `r
 
 ## What the build does
 
-It runs no app code: check sha256 and unpack, install one wheel with `--no-deps --no-index --require-hashes`, copy the
-app, apply two patches.
+It runs no app code and nothing from its inputs (radeon-cloud-images#101, a–e). With the base's own `/usr/bin` tools
+only, it checks each input's sha256 and the sha256 of its member list, refuses any member outside the input's
+directories (`members.py`, below), unpacks it, unpacks one pinned wheel with the base's `python3.12 -m zipfile` (no
+pip), copies the app and applies two patches. The PATH of every `RUN`, the one `release.py` adds included, has no
+`/opt/venv/bin` and has the base's `/opt/rocm/bin` last; `start.sh` puts `/opt/venv/bin` first for the app.
 
 | Input | What | From |
 |---|---|---|
 | `FROM` | `docker.io/rocm/pytorch:rocm7.2.1_ubuntu24.04_py3.12_pytorch_release_2.9.1`, the public base the runtime's torch links against: ROCm 7.2.1, Python 3.12.3, Ubuntu 24.04, as read in wm4's image | pinned by digest |
-| `creative-apps/artifacts/world-runtime` | one tar: `/opt/venv`, `/opt/sglang-src`, `/opt/abot-world` (ABot-World `bb5303eb`), hk-dsl 0.9.24, without antlr4 | exported from wm4's serving image `sglang-radeon-abot@sha256:6adb0654b144977d682b944690b8b16b462030e75e9d07c7c9635d087836bb02` |
-| `creative-apps/artifacts/world-hk-pin` | one tar: wm6's `hkcache-pin` (hk's GEMM decisions for the shard sizes, `WM6_HK_MIN_M=512`), without `rank*` | the pinned cache the running world-app uses |
-| `wheels/antlr4_python3_runtime-4.9.3-py3-none-any.whl` | omegaconf's antlr4, which PyPI has only as an sdist | built once, below |
+| `rc-artifacts/world-runtime` | one tar: `/opt/venv`, `/opt/sglang-src`, `/opt/abot-world` (ABot-World `bb5303eb`), hk-dsl 0.9.24, without antlr4 | exported from wm4's serving image `sglang-radeon-abot@sha256:6adb0654b144977d682b944690b8b16b462030e75e9d07c7c9635d087836bb02` |
+| `rc-artifacts/world-hk-pin` | one tar: wm6's `hkcache-pin` (hk's GEMM decisions for the shard sizes, `WM6_HK_MIN_M=512`), without `rank*` | the pinned cache the running world-app uses |
+| `wheels/antlr4_python3_runtime-4.9.3-py3-none-any.whl` | omegaconf's antlr4, which PyPI has only as an sdist | built once, below; unpacked without pip, `INSTALLER` is `zipfile` |
 | `app/` | cr13's `world_app/` and page, wm2's `hk_route.py`, wm6's `ulysses.py` and `pin.py`, `start.sh` without the download and the seed copy | source |
 | `kwin.patch` | wm4's window-key RoPE cache against Iris's `causal_model.py`, off unless `ABOT_KWIN_CACHE=1` | source |
 | `t5-weights-only.patch` | Iris's `wan_wrapper.py:67` loads the T5 encoder with `weights_only=True` instead of `False` | source |
+| `sglang-radeon-abot.Dockerfile` | not built here: the Dockerfile of the image the runtime is exported from (below) | record |
+| `members.py` | the member check of both tars, run by the base's `/usr/bin/python3.12 -I -S` before unpacking; `test_members.py` tests it (`python3 -I images/world/test_members.py`, needs GNU tar) | source |
 
 The tars are reproducible (below, "How the runtime was exported"): the same image gives the same sha256. On 12-08
 each was made twice in a CPU-only Pod of that image on rc:
@@ -27,7 +32,24 @@ each was made twice in a CPU-only Pod of that image on rc:
 | Tar | sha256 | Size |
 |---|---|---|
 | `world-runtime.tar` (`-C / opt/venv opt/sglang-src opt/abot-world`, 85,492 entries, no antlr4) | `5a303e990f6c01023fc87b160cbff8fdace6149a3299b45d48cc3c6afd054d76` | 6,406,973,440 B |
-| `world-hk-pin.tar` (`-C <hkcache-pin> .`) | `3ad3dc94c94adfa219350e70b96c8a8d301e553d2d7c95ba844f34a3b53b9d85` | 593,920 B |
+| `world-hk-pin.tar` (`-C <hkcache-pin> .`, 101 entries) | `3ad3dc94c94adfa219350e70b96c8a8d301e553d2d7c95ba844f34a3b53b9d85` | 593,920 B |
+
+## Member lists
+
+Before unpacking, the build lists each tar with the base's own tar, `LC_ALL=C TZ=UTC tar --numeric-owner --utc -tvf`
+(GNU tar 1.35), checks the listing's sha256 (`WORLD_RUNTIME_MEMBERS_SHA256`, `WORLD_HK_PIN_MEMBERS_SHA256`) and runs
+`members.py` on it. The listings stay in the image, `/usr/share/world/*.members`, as the inventory of what came in.
+`members.py` refuses the tar unless every entry is a file, directory, symlink or hard link, without setuid/setgid; its
+name is relative, without `..`, listed once, not under a symlink of the tar, and inside the input's directories
+(`/opt/venv`, `/opt/sglang-src`, `/opt/abot-world`; hk-pin: `/opt/world-hk`); every symlink resolves inside them,
+following the tar's own symlinks as the kernel does; every hard link names an earlier regular file. The one symlink
+allowed out is the venv's interpreter, `/opt/venv/bin/python3.12 -> /usr/bin/python3.12`, the base's python (the
+venv was made with `python3.12 -m venv`). `world-runtime.tar` also must not list anything named antlr4.
+
+| Listing | sha256 |
+|---|---|
+| `world-hk-pin.members` | `11f434c1b5c0493e4d0fff1fd47733f7cc65399752e2fe75b542bf9591465c2f` (made from the tar above, which passes `members.py`) |
+| `world-runtime.members` | pending: listed when the tar is remade for rc-images (below), with `members.py` run on it there |
 
 In that image: torch `2.9.1+rocm7.2.1.gitff65f5bc`, `torch.version.hip` `7.2.53211-e1a6bc5663`, ROCm 7.2.1, hk-dsl
 under `/opt/venv`. The base's own `/opt/venv` is removed before the runtime is unpacked.
@@ -37,6 +59,23 @@ The wheel: `pip wheel --no-deps --no-build-isolation --no-binary :all:` of
 in a throwaway `python:3.12-slim` with `setuptools==69.5.1`, `wheel==0.43.0` and `SOURCE_DATE_EPOCH=0`. Two builds
 gave the same file, sha256 `d2602315d7b74ccc7096d3be972280426f1bf5b701603092409fca2d29a21da2`. Its `setup.py` ran
 there, never in this build.
+
+## Where the runtime comes from
+
+`sglang-radeon-abot@sha256:6adb0654b144977d682b944690b8b16b462030e75e9d07c7c9635d087836bb02`
+(`radeon-cloud-global/sglang-radeon-abot:bb5303eb-a957b789`) was built and pushed on 2026-12-02 by Feng Haodian's
+h3gw work item wm4 (Feng approved the push), with Kaniko in a Pod `minimax-h3/wm4-build` on rc, from the Dockerfile
+kept here as `sglang-radeon-abot.Dockerfile` (not used by this build): the file built, sha256
+`c86cec58e0e9ad85041d2c8c0db97087eb94d37c11e2c56e085284da193912c7`, with the registry address in `ARG BASE` written
+`<pull registry>`. In minimax-h3-gateway it
+is `deploy/wuxi/images/sglang-radeon-abot/Dockerfile` at commit `979c0e2` (branch `plan/wm4`, not pushed), which
+differs from it only in comments. It is `sglang-radeon@sha256:a957b789094ea03eeff1ca2338c5aa67a5c209e6bea7f15c6f59907f34f052ae`
+with its 19 layers unchanged plus one layer (16,895,181 B): ABot-World `bb5303eb` (tar sha256 `2f6275b6…`), two patches
+on SGLang and ABot-World, and omegaconf 2.3.0, ftfy 6.3.1, accelerate 1.13.0 and antlr4 4.9.3 installed with
+`pip --no-deps --no-index` from sha256-pinned files (antlr4 is left out of world-runtime, step 3 replaces it).
+`sglang-radeon@a957b789` is the hk-dsl 0.9.24 serving image h3gw pins for Qwen-Image 2.1 on rc (h3gw#87, 2026-11-19,
+"e9c8365e + hk layer"); its own build record is h3gw's, not in this repository. Rebuilding the runtime from source
+here is a tracked follow-up (radeon-cloud-images#101, e), not done yet.
 
 ## How the runtime was exported
 
@@ -67,17 +106,20 @@ torch 2.9.1's weights_only unpickler loads it (242 bf16 tensors), so the change 
 
 ## Pending
 
-The image is built by the separate apps job of radeon-cloud-images#97 (no push credential in the build, pushes only
-to `creative-apps/*`), not by `pr-check`/`release`; `release.py` rewrites only `rc-artifacts/`, so it can't build this
-Dockerfile. rc-images pushes the two inputs as single-file images `creative-apps/artifacts/world-runtime` and
-`creative-apps/artifacts/world-hk-pin`: we hand over the tars and sha256 in-cluster, rc-images checks and pushes them.
-`world-runtime.tar` is remade for that in a Pod of the same image with the same command and must give the sum above.
-Until then both carry zero digests in `COPY --from`. The build checks the tars against the sha256 above
-(`WORLD_RUNTIME_SHA256`, `WORLD_HK_PIN_SHA256`), so a remade tar must match them byte for byte.
+The image goes through `pr-check`/`release` as `rc/world`, with code-owner review (radeon-cloud-images#101).
+`release.py` points `rc-artifacts/` at Harbor; rc-images checks the sha256 and pushes the two inputs as single-file
+images `rc-artifacts/world-runtime` and `rc-artifacts/world-hk-pin`: we hand over the tars and sha256 in-cluster.
+`world-runtime.tar` is remade for that in a Pod of the same image with the same command and must give the sum above;
+the same Pod lists it as the build does, runs `members.py` on the listing and gives `WORLD_RUNTIME_MEMBERS_SHA256`.
+Until then both inputs carry zero digests in `COPY --from` and the runtime's listing a zero sha256, so the build
+fails at the first check.
+
+`release.py` builds from everything in the image directory, subdirectories included (`app/`, `wheels/`); until this
+image it sent only the top-level files, and the context of every other image is unchanged.
 
 ## Smoke
 
 One W7900D can't hold the world, so the smoke checks the image: uid 10001, the GPU and GEMM speed, torch's version and HIP
-version equal to wm4's image, the app's imports, antlr4 from the wheel (`INSTALLER` pip, `RECORD` present), the checkpoint link,
+version equal to wm4's image, the app's imports, antlr4 from the wheel (`INSTALLER` zipfile, `RECORD` present), no `/opt/venv/bin` in the image's PATH, the member lists in `/usr/share/world`, the checkpoint link,
 hk's decisions at `/opt/world-hk` and readable by uid 10001, and no `HF_ENDPOINT` or download in `start.sh`. The world itself (5 cards, the first
 frame) is checked at install on rc.

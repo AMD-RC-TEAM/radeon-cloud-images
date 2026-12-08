@@ -2,7 +2,7 @@
 # Smoke for world on one W7900D. The world itself needs 5 cards and the 27.8 GB weights from the model store, so this
 # checks what the image brings, as its non-root user:
 #  1. GPU visible to torch, the ROCm of the base matches the runtime's torch (HIP version as in wm4's image), GEMM speed.
-#  2. The app's imports, antlr4 from the pinned wheel (not from the runtime input), the checkpoint link, torch.load's
+#  2. The app's imports, antlr4 from the pinned wheel (unpacked by the build, not from the runtime input), the checkpoint link, torch.load's
 #     weights_only default, and no explicit non-weights_only load in ABot-World, the app or SGLang.
 #  3. hk's pinned decisions in the image, and nothing that downloads: no HF_ENDPOINT, no fetch in start.sh.
 set -euo pipefail
@@ -10,6 +10,9 @@ set -euo pipefail
 grep -m1 -E 'gfx1[12][0-9]{2}' <<<"$(rocminfo)"
 [ "$(id -u)" = 10001 ] || { echo "FAIL: the image runs as $(id -u), not 10001"; exit 1; }
 [ "$(env | grep -c HF_ENDPOINT || true)" = 0 ] || { echo "FAIL: HF_ENDPOINT is set"; exit 1; }
+case ":$PATH:" in *:/opt/venv/bin:*) echo "FAIL: the image's PATH has /opt/venv/bin (Dockerfile, ENV PATH)"; exit 1 ;; esac
+test -s /usr/share/world/world-runtime.members && test -s /usr/share/world/world-hk-pin.members
+export PATH=/opt/venv/bin:$PATH   # as start.sh
 
 /opt/venv/bin/python - <<'PY'
 import importlib.metadata as md, os, torch
@@ -21,7 +24,7 @@ print("torch", torch.__version__, "hip", torch.version.hip)
 import antlr4, fastapi, uvicorn, imageio, PIL, sglang, abot_world  # noqa: F401
 dist = md.distribution("antlr4-python3-runtime")
 assert dist.version == "4.9.3" and str(dist.locate_file("")).startswith("/opt/venv/"), dist.locate_file("")
-assert dist.read_text("RECORD") and (dist.read_text("INSTALLER") or "").strip() == "pip", "FAIL: antlr4 not from the wheel"
+assert dist.read_text("RECORD") and (dist.read_text("INSTALLER") or "").strip() == "zipfile", "FAIL: antlr4 not from the wheel"
 assert os.readlink("/opt/abot-world/checkpoints/ABot-World-0-5-5B-Iris") == "/models/ABot-World-0-5-5B-Iris"
 print("imports, antlr4 wheel, checkpoint link: ok")
 # ABot-World loads Wan2.2_VAE.pth with torch.load's default (vae2_2.py); the default has to stay weights_only
