@@ -54,7 +54,7 @@ only ever appear as themselves, and two names are equal in the listing exactly w
 | Listing | sha256 |
 |---|---|
 | `world-hk-pin.members` | `11f434c1b5c0493e4d0fff1fd47733f7cc65399752e2fe75b542bf9591465c2f` (made from the tar above, which passes `members.py`) |
-| `world-runtime.members` | pending: listed when the tar is remade for rc-images (below), with `members.py` run on it there |
+| `world-runtime.members` | `39560336bff707ac7c1a7c702ccef4512951c9213faa33e25db6c705fac9f81b` (listed by rc-images from the tar they remade, 85,492 members) |
 
 In that image: torch `2.9.1+rocm7.2.1.gitff65f5bc`, `torch.version.hip` `7.2.53211-e1a6bc5663`, ROCm 7.2.1, hk-dsl
 under `/opt/venv`. The base's own `/opt/venv` is removed before the runtime is unpacked.
@@ -113,11 +113,10 @@ torch 2.9.1's weights_only unpickler loads it (242 bf16 tensors), so the change 
 
 The image goes through `pr-check`/`release` as `rc/world`, with code-owner review (radeon-cloud-images#101).
 `release.py` points `rc-artifacts/` at Harbor; rc-images checks the sha256 and pushes the two inputs as single-file
-images `rc-artifacts/world-runtime` and `rc-artifacts/world-hk-pin`: we hand over the tars and sha256 in-cluster.
-`world-runtime.tar` is remade for that in a Pod of the same image with the same command and must give the sum above;
-the same Pod lists it as the build does, runs `members.py` on the listing and gives `WORLD_RUNTIME_MEMBERS_SHA256`.
-Until then both inputs carry zero digests in `COPY --from` and the runtime's listing a zero sha256, so the build
-fails at the first check.
+images. `rc-artifacts/world-runtime@sha256:7f1d9dc2…98ebdc` (tag `world-6adb0654`) is pushed: rc-images remade the tar
+from the same image with the same command, got the sum above and listed it as the build does.
+`world-hk-pin.tar` is handed over in-cluster; until rc-images has pushed it, its `COPY --from` carries a zero digest,
+so the build fails at that step.
 
 `release.py` builds from everything in the image directory, subdirectories included (`app/`, `wheels/`); until this
 image it sent only the top-level files, and the context of every other image is unchanged.

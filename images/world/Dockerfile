@@ -7,8 +7,8 @@
 # and unpacks them, unpacks one pinned wheel without pip, copies the app and applies two patches, all with the base's
 # own tools. README.md says what the inputs are, where they come from and how to remake them.
 #
-# Built by pr-check/release as rc/world, with code-owner review (radeon-cloud-images#101). Not built yet: the two
-# rc-artifacts inputs carry zero digests until rc-images has pushed them (README.md, "Pending").
+# Built by pr-check/release as rc/world, with code-owner review (radeon-cloud-images#101). Not built yet: world-hk-pin
+# carries a zero digest until rc-images has pushed it (README.md, "Pending").
 # The base: ROCm 7.2.1, Python 3.12 and Ubuntu 24.04 as in wm4's image, whose torch 2.9.1+rocm7.2.1 links them.
 FROM docker.io/rocm/pytorch:rocm7.2.1_ubuntu24.04_py3.12_pytorch_release_2.9.1@sha256:96a2fb24dec9896e2f8238178f0c49d0dcc4c7dcc597be09e4564316bd86d191
 
@@ -24,8 +24,8 @@ ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/rocm/
 #    resolves outside (the venv's interpreter, a link to the base's python3.12, is the one exception). The listing is
 #    pinned too, and stays in the image as the runtime's inventory.
 ARG WORLD_RUNTIME_SHA256=5a303e990f6c01023fc87b160cbff8fdace6149a3299b45d48cc3c6afd054d76
-ARG WORLD_RUNTIME_MEMBERS_SHA256=0000000000000000000000000000000000000000000000000000000000000000
-COPY --from=rc-artifacts/world-runtime@sha256:0000000000000000000000000000000000000000000000000000000000000000 /artifact/world-runtime.tar /tmp/rc/world-runtime.tar
+ARG WORLD_RUNTIME_MEMBERS_SHA256=39560336bff707ac7c1a7c702ccef4512951c9213faa33e25db6c705fac9f81b
+COPY --from=rc-artifacts/world-runtime@sha256:7f1d9dc296137644574920bcefd847c38d65a918490378728d9242fe98b8ebdc /artifact/world-runtime.tar /tmp/rc/world-runtime.tar
 COPY members.py /tmp/rc/members.py
 RUN cd /tmp/rc \
  && echo "${WORLD_RUNTIME_SHA256}  world-runtime.tar" | /usr/bin/sha256sum -c - \
