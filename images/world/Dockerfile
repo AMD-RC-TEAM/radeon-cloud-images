@@ -6,23 +6,28 @@
 # The build runs no app code: it checks sha256 and unpacks two Harbor build inputs, installs one wheel with
 # --no-deps --no-index, copies the app and applies one patch. README.md says what the inputs are and how to remake them.
 #
-# Not built yet: the base and the two inputs carry zero digests until the inputs are on Harbor (README.md, "Pending").
-FROM docker.io/rocm/pytorch:rocm7.14.1_ubuntu24.04_py3.12_pytorch_release_2.12.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+# Not built yet: the two inputs carry zero digests until they are on Harbor (README.md, "Pending").
+# The base: ROCm 7.2.1, Python 3.12 and Ubuntu 24.04 as in wm4's image, whose torch 2.9.1+rocm7.2.1 links them.
+FROM docker.io/rocm/pytorch:rocm7.2.1_ubuntu24.04_py3.12_pytorch_release_2.9.1@sha256:96a2fb24dec9896e2f8238178f0c49d0dcc4c7dcc597be09e4564316bd86d191
 
 # 1. world-runtime: /opt/venv (torch, SGLang's deps), /opt/sglang-src, /opt/abot-world (bb5303eb) and hk-dsl 0.9.24,
 #    exported from wm4's serving image sglang-radeon-abot@sha256:6adb0654…36bb02 without antlr4 (step 3).
-ARG WORLD_RUNTIME_SHA256=0000000000000000000000000000000000000000000000000000000000000000
+ARG WORLD_RUNTIME_SHA256=5a303e990f6c01023fc87b160cbff8fdace6149a3299b45d48cc3c6afd054d76
 COPY --from=rc-artifacts/world-runtime@sha256:0000000000000000000000000000000000000000000000000000000000000000 /artifact/world-runtime.tar /tmp/rc/world-runtime.tar
+# the base's own /opt/venv goes: the runtime's is wm4's whole, not merged into another
 RUN echo "${WORLD_RUNTIME_SHA256}  /tmp/rc/world-runtime.tar" | sha256sum -c - \
+ && rm -rf /opt/venv \
  && tar -C / -xf /tmp/rc/world-runtime.tar \
  && rm /tmp/rc/world-runtime.tar
 
 # 2. world-hk-pin: wm6's hkcache-pin (hk's GEMM decisions for the shard sizes, WM6_HK_MIN_M=512), without rank*;
-#    the pod copies it to /cache/hk once and makes one copy per rank, so nothing is timed at start.
-ARG WORLD_HK_PIN_SHA256=0000000000000000000000000000000000000000000000000000000000000000
+#    the pod copies it to /cache/hk once and makes one copy per rank, so nothing is timed at start. hk wrote it as
+#    root with 0700 directories; uid 10001 has to read it.
+ARG WORLD_HK_PIN_SHA256=3ad3dc94c94adfa219350e70b96c8a8d301e553d2d7c95ba844f34a3b53b9d85
 COPY --from=rc-artifacts/world-hk-pin@sha256:0000000000000000000000000000000000000000000000000000000000000000 /artifact/world-hk-pin.tar /tmp/rc/world-hk-pin.tar
 RUN echo "${WORLD_HK_PIN_SHA256}  /tmp/rc/world-hk-pin.tar" | sha256sum -c - \
  && mkdir -p /opt/world-hk && tar -C /opt/world-hk -xf /tmp/rc/world-hk-pin.tar \
+ && chmod -R a+rX /opt/world-hk \
  && test -d /opt/world-hk/autotune && ! ls -d /opt/world-hk/rank* 2>/dev/null \
  && rm -rf /tmp/rc
 

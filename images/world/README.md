@@ -13,15 +13,24 @@ app, apply one patch.
 
 | Input | What | From |
 |---|---|---|
-| `FROM` | `docker.io/rocm/pytorch`, the public base the runtime's torch links against | pinned by digest |
+| `FROM` | `docker.io/rocm/pytorch:rocm7.2.1_ubuntu24.04_py3.12_pytorch_release_2.9.1`, the public base the runtime's torch links against: ROCm 7.2.1, Python 3.12.3, Ubuntu 24.04, as read in wm4's image | pinned by digest |
 | `rc-artifacts/world-runtime` | one tar: `/opt/venv`, `/opt/sglang-src`, `/opt/abot-world` (ABot-World `bb5303eb`), hk-dsl 0.9.24, without antlr4 | exported from wm4's serving image `sglang-radeon-abot@sha256:6adb0654b144977d682b944690b8b16b462030e75e9d07c7c9635d087836bb02` |
 | `rc-artifacts/world-hk-pin` | one tar: wm6's `hkcache-pin` (hk's GEMM decisions for the shard sizes, `WM6_HK_MIN_M=512`), without `rank*` | the pinned cache the running world-app uses |
 | `wheels/antlr4_python3_runtime-4.9.3-py3-none-any.whl` | omegaconf's antlr4, which PyPI has only as an sdist | built once, below |
 | `app/` | cr13's `world_app/` and page, wm2's `hk_route.py`, wm6's `ulysses.py` and `pin.py`, `start.sh` without the download and the seed copy | source |
 | `kwin.patch` | wm4's window-key RoPE cache against Iris's `causal_model.py`, off unless `ABOT_KWIN_CACHE=1` | source |
 
-The tars are made with `tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner`, so the same image gives the
-same sha256.
+The tars are made with `tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --exclude='antlr4*'
+--exclude=__pycache__` (hk-pin also `--exclude='./rank*'`), so the same image gives the same sha256. On 12-08 they
+were made in a CPU-only Pod of that image on rc (hk-pin mounted read-only from the node), twice each:
+
+| Tar | sha256 | Size |
+|---|---|---|
+| `world-runtime.tar` (`-C / opt/venv opt/sglang-src opt/abot-world`, 85,492 entries, no antlr4) | `5a303e990f6c01023fc87b160cbff8fdace6149a3299b45d48cc3c6afd054d76` | 6,406,973,440 B |
+| `world-hk-pin.tar` (`-C <hkcache-pin> .`) | `3ad3dc94c94adfa219350e70b96c8a8d301e553d2d7c95ba844f34a3b53b9d85` | 593,920 B |
+
+In that image: torch `2.9.1+rocm7.2.1.gitff65f5bc`, `torch.version.hip` `7.2.53211-e1a6bc5663`, ROCm 7.2.1, hk-dsl
+under `/opt/venv`. The base's own `/opt/venv` is removed before the runtime is unpacked.
 
 The wheel: `pip wheel --no-deps --no-build-isolation --no-binary :all:` of
 `antlr4-python3-runtime-4.9.3.tar.gz` (sha256 `f224469b4168294902bb1efa80a8bf7855f24c99aef99cbefc1bcd3cce77881b`, PyPI)
@@ -31,13 +40,13 @@ there, never in this build.
 
 ## Pending
 
-The base and both inputs carry zero digests in the Dockerfile. They are filled in, with `WORLD_RUNTIME_SHA256`,
-`WORLD_HK_PIN_SHA256` and the base's tag (the ROCm and torch of wm4's image, also `image.yaml`'s `tag_regex` and the
-smoke's `WORLD_SMOKE_HIP`), once the two inputs are on Harbor.
+Both inputs carry zero digests in `COPY --from`: they are filled in once the two tars are on Harbor as
+`rc-artifacts/world-runtime` and `rc-artifacts/world-hk-pin`. The build checks the tars against the sha256 above
+(`WORLD_RUNTIME_SHA256`, `WORLD_HK_PIN_SHA256`), so a remade tar must match them byte for byte.
 
 ## Smoke
 
-One W7900D can't hold the world, so the smoke checks the image: uid 10001, the GPU and GEMM speed, torch's HIP version
-equal to wm4's image, the app's imports, antlr4 from the wheel (`INSTALLER` pip, `RECORD` present), the checkpoint link,
-hk's decisions at `/opt/world-hk`, and no `HF_ENDPOINT` or download in `start.sh`. The world itself (5 cards, the first
+One W7900D can't hold the world, so the smoke checks the image: uid 10001, the GPU and GEMM speed, torch's version and HIP
+version equal to wm4's image, the app's imports, antlr4 from the wheel (`INSTALLER` pip, `RECORD` present), the checkpoint link,
+hk's decisions at `/opt/world-hk` and readable by uid 10001, and no `HF_ENDPOINT` or download in `start.sh`. The world itself (5 cards, the first
 frame) is checked at install on rc.

@@ -13,8 +13,9 @@ grep -m1 -E 'gfx1[12][0-9]{2}' <<<"$(rocminfo)"
 /opt/venv/bin/python - <<'PY'
 import importlib.metadata as md, os, torch
 assert torch.cuda.is_available(), "FAIL: no GPU"
-# wm4's sglang-radeon-abot@6adb0654 (images/world/README.md); a different base ROCm breaks the runtime's torch
-assert torch.version.hip == os.environ.get("WORLD_SMOKE_HIP", torch.version.hip), torch.version.hip
+# as in wm4's sglang-radeon-abot@6adb0654 (images/world/README.md); a different base ROCm breaks the runtime's torch
+assert torch.version.hip == "7.2.53211-e1a6bc5663", torch.version.hip
+assert torch.__version__ == "2.9.1+rocm7.2.1.gitff65f5bc", torch.__version__
 print("torch", torch.__version__, "hip", torch.version.hip)
 import antlr4, fastapi, uvicorn, imageio, PIL, sglang, abot_world  # noqa: F401
 dist = md.distribution("antlr4-python3-runtime")
@@ -25,6 +26,7 @@ print("imports, antlr4 wheel, checkpoint link: ok")
 PY
 
 test -d /opt/world-hk/autotune && ! ls -d /opt/world-hk/rank* 2>/dev/null
+cp -r /opt/world-hk/. "$(mktemp -d)"/ || { echo "FAIL: uid 10001 can't copy hk's decisions"; exit 1; }
 test -x /opt/world-app/start.sh
 ! grep -nE 'hf_hub_download|snapshot_download|/seed|wm6\.pin|HF_ENDPOINT' /opt/world-app/start.sh \
   || { echo "FAIL: start.sh downloads or times"; exit 1; }
