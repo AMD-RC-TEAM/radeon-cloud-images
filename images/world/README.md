@@ -109,14 +109,14 @@ on 12-08 from Hugging Face at `d2a58150` with HTTP range requests (LFS sha256 `7
 store), names only `collections.OrderedDict`, `torch.BFloat16Storage` and `torch._utils._rebuild_tensor_v2`, and
 torch 2.9.1's weights_only unpickler loads it (242 bf16 tensors), so the change doesn't refuse the real file.
 
-## Pending
+## Build and inputs
 
 The image goes through `pr-check`/`release` as `rc/world`, with code-owner review (radeon-cloud-images#101).
 `release.py` points `rc-artifacts/` at Harbor; rc-images checks the sha256 and pushes the two inputs as single-file
 images. `rc-artifacts/world-runtime@sha256:7f1d9dc2…98ebdc` (tag `world-6adb0654`) is pushed: rc-images remade the tar
 from the same image with the same command, got the sum above and listed it as the build does.
-`world-hk-pin.tar` is handed over in-cluster; until rc-images has pushed it, its `COPY --from` carries a zero digest,
-so the build fails at that step.
+`rc-artifacts/world-hk-pin@sha256:f7780fcf…63bd60` (tag `world-hk-pin-cr29`) is pushed: rc-images took the tar over
+in-cluster, checked its sum and its listing (`11f434c1…`) and ran `members.py` on it (101 members) before the push.
 
 `release.py` builds from everything in the image directory, subdirectories included (`app/`, `wheels/`); until this
 image it sent only the top-level files, and the context of every other image is unchanged.

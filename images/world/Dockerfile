@@ -7,8 +7,7 @@
 # and unpacks them, unpacks one pinned wheel without pip, copies the app and applies two patches, all with the base's
 # own tools. README.md says what the inputs are, where they come from and how to remake them.
 #
-# Built by pr-check/release as rc/world, with code-owner review (radeon-cloud-images#101). Not built yet: world-hk-pin
-# carries a zero digest until rc-images has pushed it (README.md, "Pending").
+# Built by pr-check/release as rc/world, with code-owner review (radeon-cloud-images#101).
 # The base: ROCm 7.2.1, Python 3.12 and Ubuntu 24.04 as in wm4's image, whose torch 2.9.1+rocm7.2.1 links them.
 FROM docker.io/rocm/pytorch:rocm7.2.1_ubuntu24.04_py3.12_pytorch_release_2.9.1@sha256:96a2fb24dec9896e2f8238178f0c49d0dcc4c7dcc597be09e4564316bd86d191
 
@@ -45,7 +44,7 @@ RUN cd /tmp/rc \
 #    step 1, every member under /opt/world-hk. hk wrote it as root with 0700 directories; uid 10001 has to read it.
 ARG WORLD_HK_PIN_SHA256=3ad3dc94c94adfa219350e70b96c8a8d301e553d2d7c95ba844f34a3b53b9d85
 ARG WORLD_HK_PIN_MEMBERS_SHA256=11f434c1b5c0493e4d0fff1fd47733f7cc65399752e2fe75b542bf9591465c2f
-COPY --from=rc-artifacts/world-hk-pin@sha256:0000000000000000000000000000000000000000000000000000000000000000 /artifact/world-hk-pin.tar /tmp/rc/world-hk-pin.tar
+COPY --from=rc-artifacts/world-hk-pin@sha256:f7780fcfd602e68cab25afa611e18c2775cf57a2013f6bcabf8d1da79a63bd60 /artifact/world-hk-pin.tar /tmp/rc/world-hk-pin.tar
 RUN cd /tmp/rc \
  && echo "${WORLD_HK_PIN_SHA256}  world-hk-pin.tar" | /usr/bin/sha256sum -c - \
  && LC_ALL=C TZ=UTC /usr/bin/tar --numeric-owner --utc -tvf world-hk-pin.tar > world-hk-pin.members \
