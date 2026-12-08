@@ -2,6 +2,9 @@
 set -euo pipefail
 . "$(dirname "$0")/smoke_lib.sh"
 
+python3 /usr/local/libexec/ai-academy/check_image_content.py
+[[ $(printenv SHELL) == /bin/bash ]] || { echo "FAIL: JupyterLab terminals need SHELL=/bin/bash"; exit 1; }
+echo "Jupyter terminal shell: $SHELL"
 jupyterlab_fast_path
 openssh_baked
 no_in_image_welcome
@@ -23,4 +26,5 @@ torch.testing.assert_close((matrix @ matrix).cpu(), torch.tensor([[7., 10.], [15
 print(f"{arch}, torch {torch.__version__}, Triton {triton.__version__}, Transformers {transformers.__version__}")
 PY
 
+torch_gemm_floor
 echo "SMOKE PASS"
