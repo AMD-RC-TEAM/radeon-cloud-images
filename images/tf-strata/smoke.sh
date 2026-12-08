@@ -11,6 +11,10 @@ v=$(/opt/strata/build/strata --version 2>&1) || { echo "$v" | head -5 || true; e
 echo "$v" | head -2; grep -q '^strata ' <<<"$v" || { echo "FAIL: unexpected strata --version output"; exit 1; }
 # strict json_schema is only enforced when jsonschema imports under the server's interpreter
 python3 -I -c 'import jsonschema, referencing; from jsonschema import Draft202012Validator as V; V({"type":"object","properties":{"age":{"type":"integer"}}}).validate({"age":72}); assert not V({"properties":{"age":{"type":"integer"}}}).is_valid({"age":"72"}); print("jsonschema", jsonschema.__version__ if hasattr(jsonschema,"__version__") else "ok")'
+# the DFlash2 draft vocabulary is in the image and readable by the serving uid (an unreadable file only warns and the
+# engine silently uses the full head)
+setpriv --reuid=65534 --regid=65534 --clear-groups test -r /opt/strata/data/df2-own135k-vocab.bin || { echo "FAIL: DFlash2 vocabulary not readable as 65534"; exit 1; }
+echo "e974b4e50c7be83d27b0d75dacd54f5f6f7f48a8a784decc799619acf838c48f  /opt/strata/data/df2-own135k-vocab.bin" | sha256sum -c - || { echo "FAIL: DFlash2 vocabulary changed"; exit 1; }
 nobody() { setpriv --reuid=65534 --regid=65534 --clear-groups "$@"; }
 
 # tf-serve refusals (the checks that run before the engine starts)
