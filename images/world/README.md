@@ -125,5 +125,7 @@ image it sent only the top-level files, and the context of every other image is 
 
 One W7900D can't hold the world, so the smoke checks the image: uid 10001, the GPU and GEMM speed, torch's version and HIP
 version equal to wm4's image, the app's imports, antlr4 from the wheel (`INSTALLER` zipfile, `RECORD` present), no `/opt/venv/bin` in the image's PATH, the member lists in `/usr/share/world`, the checkpoint link,
-hk's decisions at `/opt/world-hk` and readable by uid 10001, and no `HF_ENDPOINT` or download in `start.sh`. The world itself (5 cards, the first
+hk's decisions at `/opt/world-hk` and readable by uid 10001, `HF_HUB_OFFLINE=1`, and no `HF_ENDPOINT` or download in `start.sh` or
+the app's Python. The smoke Job sets `HF_ENDPOINT` for every image, so the smoke can't read the image's own from the environment; the
+Dockerfile sets none. The world itself (5 cards, the first
 frame) is checked at install on rc.

@@ -4,12 +4,16 @@
 #  1. GPU visible to torch, the ROCm of the base matches the runtime's torch (HIP version as in wm4's image), GEMM speed.
 #  2. The app's imports, antlr4 from the pinned wheel (unpacked by the build, not from the runtime input), the checkpoint link, torch.load's
 #     weights_only default, and no explicit non-weights_only load in ABot-World, the app or SGLang.
-#  3. hk's pinned decisions in the image, and nothing that downloads: no HF_ENDPOINT, no fetch in start.sh.
+#  3. hk's pinned decisions in the image, and nothing that downloads: HF_HUB_OFFLINE, no fetch in start.sh, no
+#     download or HF_ENDPOINT in the app.
 set -euo pipefail
 . "$(dirname "$0")/smoke_lib.sh"
 grep -m1 -E 'gfx1[12][0-9]{2}' <<<"$(rocminfo)"
 [ "$(id -u)" = 10001 ] || { echo "FAIL: the image runs as $(id -u), not 10001"; exit 1; }
-[ "$(env | grep -c HF_ENDPOINT || true)" = 0 ] || { echo "FAIL: HF_ENDPOINT is set"; exit 1; }
+# The smoke Job sets HF_ENDPOINT for every image (tools/release.py), so the environment can't show the image's own;
+# what keeps the hub offline is the image's HF_HUB_OFFLINE, which the Job doesn't set.
+[ "${HF_HUB_OFFLINE:-}" = 1 ] || { echo "FAIL: HF_HUB_OFFLINE is not 1 (Dockerfile, ENV)"; exit 1; }
+unset HF_ENDPOINT
 case ":$PATH:" in *:/opt/venv/bin:*) echo "FAIL: the image's PATH has /opt/venv/bin (Dockerfile, ENV PATH)"; exit 1 ;; esac
 test -s /usr/share/world/world-runtime.members && test -s /usr/share/world/world-hk-pin.members
 export PATH=/opt/venv/bin:$PATH   # as start.sh
@@ -46,6 +50,8 @@ cp -r /opt/world-hk/. "$(mktemp -d)"/ || { echo "FAIL: uid 10001 can't copy hk's
 test -x /opt/world-app/start.sh
 ! grep -nE 'hf_hub_download|snapshot_download|/seed|wm6\.pin|HF_ENDPOINT' /opt/world-app/start.sh \
   || { echo "FAIL: start.sh downloads or times"; exit 1; }
+! grep -rnE --include='*.py' 'hf_hub_download|snapshot_download|HF_ENDPOINT' /opt/world-app \
+  || { echo "FAIL: the app downloads"; exit 1; }
 echo "hk decisions in the image, start.sh without fetch: ok"
 # no load path that takes a pickle as code (torch or numpy); SGLang's pickle.load(s) on its own IPC isn't a file load
 ! grep -rnE --include='*.py' 'weights_only *= *False|pickle\.load\(|pickle_module *=|allow_pickle *= *True' \
