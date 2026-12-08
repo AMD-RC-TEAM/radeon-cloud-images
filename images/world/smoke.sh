@@ -2,7 +2,8 @@
 # Smoke for world on one W7900D. The world itself needs 5 cards and the 27.8 GB weights from the model store, so this
 # checks what the image brings, as its non-root user:
 #  1. GPU visible to torch, the ROCm of the base matches the runtime's torch (HIP version as in wm4's image), GEMM speed.
-#  2. The app's imports, antlr4 from the pinned wheel (not from the runtime input), the checkpoint link.
+#  2. The app's imports, antlr4 from the pinned wheel (not from the runtime input), the checkpoint link, torch.load's
+#     weights_only default.
 #  3. hk's pinned decisions in the image, and nothing that downloads: no HF_ENDPOINT, no fetch in start.sh.
 set -euo pipefail
 . "$(dirname "$0")/smoke_lib.sh"
@@ -23,6 +24,18 @@ assert dist.version == "4.9.3" and str(dist.locate_file("")).startswith("/opt/ve
 assert dist.read_text("RECORD") and (dist.read_text("INSTALLER") or "").strip() == "pip", "FAIL: antlr4 not from the wheel"
 assert os.readlink("/opt/abot-world/checkpoints/ABot-World-0-5-5B-Iris") == "/models/ABot-World-0-5-5B-Iris"
 print("imports, antlr4 wheel, checkpoint link: ok")
+# ABot-World loads Wan2.2_VAE.pth with torch.load's default (vae2_2.py); the default has to stay weights_only
+import io, pickle
+assert not os.environ.get("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"), "FAIL: TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD is set"
+buf = io.BytesIO()
+torch.save({"f": print}, buf)
+buf.seek(0)
+try:
+    torch.load(buf, map_location="cpu")
+except pickle.UnpicklingError:
+    print("torch.load defaults to weights_only: ok")
+else:
+    raise SystemExit("FAIL: torch.load loads any pickle by default")
 PY
 
 test -d /opt/world-hk/autotune && ! ls -d /opt/world-hk/rank* 2>/dev/null
