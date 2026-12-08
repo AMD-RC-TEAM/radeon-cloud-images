@@ -3,7 +3,8 @@
 # checks what the image brings, as its non-root user:
 #  1. GPU visible to torch, the ROCm of the base matches the runtime's torch (HIP version as in wm4's image), GEMM speed.
 #  2. The app's imports, antlr4 from the pinned wheel (unpacked by the build, not from the runtime input), the checkpoint link, torch.load's
-#     weights_only default, and no explicit non-weights_only load in ABot-World, the app or SGLang.
+#     weights_only default, TORCH_FORCE_WEIGHTS_ONLY_LOAD refusing an explicit weights_only=False (SGLang has some),
+#     and no explicit non-weights_only load in ABot-World or the app.
 #  3. hk's pinned decisions in the image, and nothing that downloads: HF_HUB_OFFLINE, no fetch in start.sh, no
 #     download or HF_ENDPOINT in the app.
 set -euo pipefail
@@ -43,6 +44,14 @@ except pickle.UnpicklingError:
     print("torch.load defaults to weights_only: ok")
 else:
     raise SystemExit("FAIL: torch.load loads any pickle by default")
+assert os.environ.get("TORCH_FORCE_WEIGHTS_ONLY_LOAD") == "1", "FAIL: TORCH_FORCE_WEIGHTS_ONLY_LOAD is not 1 (Dockerfile, ENV)"
+buf.seek(0)
+try:
+    torch.load(buf, map_location="cpu", weights_only=False)
+except pickle.UnpicklingError:
+    print("torch.load(weights_only=False) is weights_only too: ok")
+else:
+    raise SystemExit("FAIL: torch.load(weights_only=False) loads any pickle")
 PY
 
 test -d /opt/world-hk/autotune && ! ls -d /opt/world-hk/rank* 2>/dev/null
@@ -57,8 +66,11 @@ echo "hk decisions in the image, start.sh without fetch: ok"
 ! grep -rnE --include='*.py' 'weights_only *= *False|pickle\.load\(|pickle_module *=|allow_pickle *= *True' \
     /opt/abot-world /opt/world-app \
   || { echo "FAIL: a non-weights_only load in ABot-World or the app"; exit 1; }
-! grep -rnE --include='*.py' 'weights_only *= *False|pickle_module *=|allow_pickle *= *True' /opt/sglang-src \
+! grep -rnE --include='*.py' 'pickle_module *=|allow_pickle *= *True' /opt/sglang-src \
   || { echo "FAIL: a non-weights_only load in SGLang"; exit 1; }
+# SGLang's own weights_only=False (legacy .bin loader, RIFE, debug tools, tests) are listed, and refused as checked above
+echo "SGLang weights_only=False, weights_only under TORCH_FORCE_WEIGHTS_ONLY_LOAD:"
+grep -rnE --include='*.py' 'weights_only *= *False' /opt/sglang-src || true
 echo "every torch.load weights_only: ok"
 torch_gemm_floor   # fp32/bf16 matmul speed with TORCH_BLAS_PREFER_HIPBLASLT=0
 echo "SMOKE PASS"

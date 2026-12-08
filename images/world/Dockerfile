@@ -85,7 +85,10 @@ RUN /usr/bin/patch /opt/abot-world/abot_world/iris/wan/modules/causal_model.py /
  && /usr/sbin/useradd --uid 10001 --user-group --no-create-home --home-dir /tmp world \
  && /usr/bin/rm -rf /tmp/world
 
+# TORCH_FORCE_WEIGHTS_ONLY_LOAD=1 makes torch.load weights_only even where the caller passes weights_only=False, as
+# SGLang's legacy .bin loader, RIFE and debug tools do (smoke.sh lists them); world's four pickles load that way already.
 ENV PYTHONPATH=/opt/world-app:/opt/abot-world \
+    TORCH_FORCE_WEIGHTS_ONLY_LOAD=1 \
     HK_CACHE_DIR=/cache/hk \
     MIOPEN_USER_DB_PATH=/cache/miopen \
     TRITON_CACHE_DIR=/cache/triton \
