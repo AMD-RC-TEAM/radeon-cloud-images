@@ -1,0 +1,8 @@
+# Release settings for this image (read by tools/release.py and tools/upstream_check.py).
+name: infra-archive
+rc_repo: rc/infra-archive
+catalog_row: "infra-archive"   # label only: an infra tool image, not in the user catalog
+smoke: infra-archive
+notebook: false   # no sshd/JupyterLab: the smoke skips the shared SSH-environment check (tools/release.py)
+upstream:
+  tag_regex: '^3\.20(\.[0-9]+)?$'   # stay on alpine 3.20
