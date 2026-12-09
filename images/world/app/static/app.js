@@ -324,6 +324,10 @@
       $("endCard").hidden = false;
     } catch (err) { fail(err); }
   }
+  window.addEventListener("pagehide", () => {
+    // A simple request with keepalive: no preflight, and the browser finishes it after the page is gone.
+    if (w && w.state !== "ended") fetch(`api/worlds/${w.id}/end`, { method: "POST", keepalive: true });
+  });
   $("download").addEventListener("click", () => {
     // The download needs allow-downloads in the proxy's sandbox; without it the saved world plays here instead.
     stopPlayer();

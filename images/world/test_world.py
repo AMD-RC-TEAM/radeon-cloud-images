@@ -227,6 +227,17 @@ class PageTest(unittest.TestCase):
         onplaying = re.search(r"v\.onplaying = \(\) => \{(.*?)\};", js, re.S).group(1)
         self.assertLess(onplaying.index("old.hidden = true"), onplaying.index("preload()"))
 
+    def test_closing_the_page_ends_the_world(self):
+        """There is one world at a time: left to the 90 s idle timeout, a closed tab keeps everyone else out."""
+        js = (Path(__file__).resolve().parent / "app" / "static" / "app.js").read_text()
+        m = re.search(r'addEventListener\("pagehide", \(\) => \{(.*?)\n  \}\);', js, re.S)
+        self.assertIsNotNone(m, "no pagehide listener")
+        body = m.group(1)
+        self.assertIn('w.state !== "ended"', body)
+        self.assertIn('fetch(`api/worlds/${w.id}/end`, { method: "POST", keepalive: true })', body)
+        self.assertNotIn("call(", body)
+        self.assertNotIn("headers", body)
+
 
 class ServerTest(unittest.TestCase):
     @classmethod
