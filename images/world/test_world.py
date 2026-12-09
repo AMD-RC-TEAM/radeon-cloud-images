@@ -1,0 +1,305 @@
+"""The app's CPU tests: python3 -I images/world/test_world.py (the server tests need fastapi, httpx and pillow)."""
+import base64
+import hashlib
+import hmac
+import io
+import os
+import re
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "app"))
+
+from world_app import moderation, motion, sessions, signing  # noqa: E402
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def decoded(h, w, block, n):
+    """What the decoder hands back for a block: n frames, their clip, and for the flush (-1) the world's video."""
+    clip = video = None
+    if n:
+        k = len(list(w.dir.glob("c*.mp4")))
+        p = w.dir / f"c{k}.mp4"
+        p.write_bytes(b"clip%d" % k)
+        clip = str(p)
+    if block < 0:
+        p = w.dir / "world.mp4"
+        p.write_bytes(b"world")
+        video = str(p)
+    h.on_frames(w.id, block, n, clip, video)
+
+
+def hub(**kw):
+    root = tempfile.mkdtemp()
+    cfg = sessions.Config(root=root, wait_seconds=0.2, **kw)
+    h = sessions.Hub(cfg, clock=Clock())
+    h.set_ready()
+    return h
+
+
+def started(h, owner="u1"):
+    w = h.reserve(owner, "t2w")
+    h.begin(w, "a forest", b"png")
+    job = h.next_job(0)
+    assert job[0] == "start", job
+    return w
+
+
+class MotionTest(unittest.TestCase):
+    def test_reads_keys(self):
+        self.assertEqual(motion.read_motion("慢慢往前走，再向左转"), ("J", "W"))
+        self.assertEqual(motion.read_motion("turn right and walk forward"), ("L", "W"))
+        self.assertEqual(motion.read_motion("角色停下来，抬头看天"), ("stop",))
+        self.assertEqual(motion.read_motion("后退几步"), ("S",))
+        self.assertEqual(motion.read_motion("前方出现一头鹿"), ())
+
+    def test_left_turn_is_not_a_left_step(self):
+        self.assertEqual(motion.read_motion("向左转"), ("J",))
+
+    def test_steering_holds_keys_and_lines(self):
+        s = motion.Steering()
+        self.assertEqual(s.keys, ("W",))
+        self.assertEqual(s.apply("camera", "向右转"), ["右转"])
+        self.assertEqual(s.keys, ("L",))
+        self.assertEqual(s.local(), "")
+        self.assertEqual(s.apply("object", "前方小路上走出一头鹿"), [])
+        self.assertEqual(s.keys, ("L",))
+        s.apply("style", "变成水彩画风格")
+        self.assertEqual(s.local(), "前方小路上走出一头鹿; 变成水彩画风格")
+        self.assertEqual(s.apply("action", "stop here"), ["stop"])
+        self.assertEqual(s.keys, ())
+        with self.assertRaises(ValueError):
+            s.apply("weather", "rain")
+
+
+class ModerationTest(unittest.TestCase):
+    def test_check(self):
+        self.assertIsNone(moderation.check("黎明时的苔藓森林小路"))
+        self.assertEqual(moderation.check("一个裸体的人"), "blocked")
+        self.assertEqual(moderation.check("A NSFW scene"), "blocked")
+        self.assertIsNone(moderation.check("Essex countryside"))
+        self.assertEqual(moderation.check("x" * 301), "too_long")
+
+
+class SigningTest(unittest.TestCase):
+    KEY = "ab" * 32
+
+    def headers(self, method, path, ts, rid="r1", user="u1", key=None):
+        text = f"{method}\n{path}\n{ts}\n{rid}\n{user}"
+        sig = hmac.new(bytes.fromhex(key or self.KEY), text.encode(), hashlib.sha256).hexdigest()
+        return {"x-cf-timestamp": str(ts), "x-cf-request-id": rid, "x-cf-app-user": user, "x-cf-signature": sig}
+
+    def test_good_bad_stale_replay(self):
+        v = signing.Verifier(self.KEY, now=lambda: 5000)
+        self.assertEqual(v.check("POST", "/api/worlds", self.headers("POST", "/api/worlds", 5000)), "u1")
+        self.assertIsNone(v.check("POST", "/api/worlds", self.headers("POST", "/api/worlds", 5000)))  # replay
+        self.assertIsNone(v.check("GET", "/api/worlds", self.headers("POST", "/api/worlds", 5000, rid="r2")))
+        self.assertIsNone(v.check("POST", "/x", self.headers("POST", "/x", 4900, rid="r3")))
+        self.assertIsNone(v.check("POST", "/x", self.headers("POST", "/x", 5000, rid="r4", key="cd" * 32)))
+        self.assertIsNone(v.check("POST", "/x", {}))
+
+    def test_without_key(self):
+        self.assertEqual(signing.Verifier("").check("GET", "/", {}), "local")
+
+
+class HubTest(unittest.TestCase):
+    def test_one_world_at_a_time(self):
+        h = hub()
+        w = started(h)
+        with self.assertRaises(sessions.Busy):
+            h.reserve("u2", "t2w")
+        with self.assertRaises(sessions.NotFound):
+            h.get("u2", w.id)
+
+    def test_not_ready_is_busy(self):
+        h = sessions.Hub(sessions.Config(root=tempfile.mkdtemp()))
+        with self.assertRaises(sessions.Busy):
+            h.reserve("u1", "t2w")
+
+    def test_pacing_and_segments(self):
+        h = hub(ahead=2)
+        w = started(h)
+        j0, j1 = h.next_job(0), h.next_job(0)
+        self.assertEqual(j0[:3], ("step", w.id, 0))
+        self.assertEqual(j0[3], ("W",))
+        self.assertEqual(j1[2], 1)
+        self.assertIsNone(h.next_job(0))                  # two in flight: wait
+        decoded(h, w, 0, 12)
+        self.assertIsNone(h.next_job(0))                  # one in flight, one unfetched
+        out = h.segment("u1", w.id, [{"kind": "camera", "text": "向左转"}])
+        self.assertEqual(out["clip"], f"api/worlds/{w.id}/clips/0.mp4")
+        self.assertEqual((out["start"], out["end"]), (0.0, 0.75))
+        self.assertEqual(out["applied"], [{"motion": ["左转"], "at": 1.5}])
+        j2 = h.next_job(0)
+        self.assertEqual((j2[2], j2[3]), (2, ("J",)))
+        self.assertEqual(h.file("u1", w.id, "0.mp4"), str(w.dir / "c0.mp4"))
+        with self.assertRaises(sessions.NotFound):
+            h.file("u1", w.id, "video.mp4")
+
+    def test_empty_decode_makes_no_segment(self):
+        h = hub()
+        w = started(h)
+        h.next_job(0)
+        decoded(h, w, 0, 0)
+        self.assertEqual(w.segments, [])
+        self.assertEqual(w.decoded, 1)
+
+    def test_end_flushes_and_frees(self):
+        h = hub()
+        w = started(h)
+        h.next_job(0)
+        decoded(h, w, 0, 12)
+        result = {}
+        t = threading.Thread(target=lambda: result.update(h.end("u1", w.id)))
+        h.cfg.wait_seconds = 5
+        t.start()
+        for _ in range(50):
+            if w.state == "ending":
+                break
+            time.sleep(0.01)
+        self.assertEqual(h.next_job(0), ("flush", w.id))
+        decoded(h, w, -1, 5)
+        t.join(2)
+        self.assertEqual(result, {"seconds": 17 / 16, "video": f"api/worlds/{w.id}/video.mp4"})
+        self.assertFalse(h.busy())
+        self.assertEqual(h.file("u1", w.id, "video.mp4"), str(w.dir / "world.mp4"))
+        out = h.segment("u1", w.id, [])
+        self.assertEqual((out["clip"], out["done"]), (f"api/worlds/{w.id}/clips/0.mp4", False))
+        out = h.segment("u1", w.id, [{"kind": "object", "text": "too late"}])
+        self.assertEqual((out["clip"], out["done"], out["applied"]), (f"api/worlds/{w.id}/clips/1.mp4", True, []))
+
+    def test_max_blocks_end_by_themselves(self):
+        h = hub(max_seconds=1.5, ahead=8)
+        w = started(h)
+        self.assertEqual(h.cfg.max_blocks, 2)
+        self.assertEqual([h.next_job(0)[0] for _ in range(3)], ["step", "step", "flush"])
+
+    def test_idle_world_ends_and_old_ones_go(self):
+        h = hub(idle_seconds=90, keep_seconds=100)
+        w = started(h)
+        h.clock.t += 91
+        self.assertEqual(h.next_job(0), ("flush", w.id))
+        decoded(h, w, -1, 0)
+        self.assertFalse(h.busy())
+        h.clock.t += 101
+        h.busy()
+        self.assertNotIn(w.id, h.worlds)
+        self.assertFalse(w.dir.exists())
+
+    def test_drop_frees(self):
+        h = hub()
+        w = h.reserve("u1", "t2w")
+        h.drop(w)
+        self.assertFalse(h.busy())
+
+    def test_three_segments_ahead_unless_world_ahead_says_otherwise(self):
+        self.assertEqual(sessions.from_env({}).ahead, 3)
+        cfg = sessions.from_env({"WORLD_AHEAD": "5", "WORLD_MAX_SECONDS": "30"})
+        self.assertEqual((cfg.ahead, cfg.max_seconds), (5, 30.0))
+        h = hub(ahead=sessions.from_env({}).ahead)
+        started(h)
+        self.assertEqual([(h.next_job(0) or ("wait",))[0] for _ in range(4)], ["step", "step", "step", "wait"])
+
+
+class PageTest(unittest.TestCase):
+    def test_room_lets_two_clips_wait(self):
+        """The next segment is asked for while the waiting clip downloads: each takes about a second over the link."""
+        js = (Path(__file__).resolve().parent / "app" / "static" / "app.js").read_text()
+        body = re.search(r"function room\(\) \{(.*?)\n  \}", js, re.S).group(1)
+        self.assertIn("player.clips.length < 2", body)
+
+
+class ServerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from fastapi.testclient import TestClient  # noqa: F401
+            from PIL import Image  # noqa: F401
+        except ImportError as e:
+            raise unittest.SkipTest(f"needs fastapi/httpx/pillow: {e}")
+
+    def client(self, key=""):
+        from fastapi.testclient import TestClient
+        from world_app import server
+
+        h = hub()
+        h.cfg.wait_seconds = 0.2
+        return h, TestClient(server.build(h, signing.Verifier(key)))
+
+    @staticmethod
+    def picture():
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new("RGB", (800, 600), (200, 30, 30)).save(buf, "JPEG")
+        return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+
+    def test_page_and_health(self):
+        h, c = self.client()
+        r = c.get("/")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('src="app.js"', r.text)
+        self.assertNotIn('"/', r.text.replace('"/apps', ""))  # relative paths only
+        self.assertEqual(c.get("/health").status_code, 200)
+        self.assertEqual(c.get("/nope.txt").status_code, 404)
+
+    def test_world_flow(self):
+        h, c = self.client()
+        url = self.picture()
+        r = c.post("/api/worlds", json={"mode": "i2w", "image": url, "prompt": "黎明时的苔藓森林小路"})
+        self.assertEqual(r.status_code, 200, r.text)
+        body = r.json()
+        self.assertTrue(body["first_frame"].startswith("data:image/jpeg;base64,"))
+        self.assertEqual(body["enhanced"]["environment"], "黎明时的苔藓森林小路")
+        self.assertEqual(body["max_seconds"], 60.0)
+        w = h.worlds[body["id"]]
+        self.assertEqual(w.global_prompt, "黎明时的苔藓森林小路。第一人称视角，镜头平稳地在场景中移动，画面连续自然。")
+        self.assertEqual(c.post("/api/worlds", json={"mode": "i2w", "image": url}).status_code, 503)
+        h.next_job(0), h.next_job(0)
+        decoded(h, w, 0, 12)
+        r = c.post(f"/api/worlds/{w.id}/segments", json={"prompts": [{"kind": "object", "text": "一头鹿"}]})
+        self.assertEqual(r.json()["clip"], f"api/worlds/{w.id}/clips/0.mp4")
+        self.assertEqual(c.get(f"/api/worlds/{w.id}/clips/0.mp4").content, b"clip0")
+        r = c.post(f"/api/worlds/{w.id}/segments", json={"prompts": [{"kind": "object", "text": "porn"}]})
+        self.assertEqual((r.status_code, r.json()), (400, {"error": "blocked"}))
+        r = c.post(f"/api/worlds/{w.id}/segments", json={"prompts": [{"kind": "weather", "text": "rain"}]})
+        self.assertEqual(r.status_code, 400)
+
+    def test_bad_inputs(self):
+        h, c = self.client()
+        url = self.picture()
+        self.assertEqual(c.post("/api/worlds", json={"mode": "i2w", "image": "data:image/gif;base64,AAAA"}).status_code, 400)
+        self.assertFalse(h.busy())
+        self.assertEqual(c.post("/api/worlds", json={"mode": "i2w", "image": url, "prompt": "一个裸体的人"}).json(),
+                         {"error": "blocked"})
+        self.assertEqual(c.post("/api/worlds", json={"mode": "t2w", "prompt": "森林"}).status_code, 400)
+        self.assertEqual(c.post("/api/worlds", json={"mode": "i2w"}).status_code, 400)
+        r = c.post("/api/worlds", json={"mode": "i2w", "image": url, "prompt": ""})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["enhanced"]["environment"], "图片里的这个地方")
+
+    def test_signature_required_with_key(self):
+        key = "ab" * 32
+        h, c = self.client(key)
+        self.assertEqual(c.get("/").status_code, 401)
+        self.assertEqual(c.get("/health").status_code, 200)
+        ts, rid, user = int(time.time()), "rid-1", "user-a"
+        text = f"GET\n/app.js\n{ts}\n{rid}\n{user}"
+        sig = hmac.new(bytes.fromhex(key), text.encode(), hashlib.sha256).hexdigest()
+        r = c.get("/app.js", headers={"x-cf-timestamp": str(ts), "x-cf-request-id": rid, "x-cf-app-user": user,
+                                      "x-cf-signature": sig})
+        self.assertEqual(r.status_code, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

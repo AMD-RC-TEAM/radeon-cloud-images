@@ -145,9 +145,10 @@
     if (!w || w.state !== "paused") v.play().catch(() => {});
     preload();
   }
-  // Generation runs ahead of the picture by at most the clip playing plus one waiting.
+  // Two clips may wait behind the one playing, so the next segment is asked for while a clip downloads:
+  // over the link each takes about a second, and a 12-frame clip plays for 1.6 s.
   function room() {
-    if (player.clips.length < 1) return Promise.resolve();
+    if (player.clips.length < 2) return Promise.resolve();
     return new Promise((r) => player.waiters.push(r));
   }
   function stopPlayer() {

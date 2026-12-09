@@ -20,7 +20,8 @@ pip), copies the app and applies two patches. The PATH of every `RUN`, the one `
 | `rc-artifacts/world-runtime` | one tar: `/opt/venv`, `/opt/sglang-src`, `/opt/abot-world` (ABot-World `bb5303eb`), hk-dsl 0.9.24, without antlr4 | exported from wm4's serving image `sglang-radeon-abot@sha256:6adb0654b144977d682b944690b8b16b462030e75e9d07c7c9635d087836bb02` |
 | `rc-artifacts/world-hk-pin` | one tar: wm6's `hkcache-pin` (hk's GEMM decisions for the shard sizes, `WM6_HK_MIN_M=512`), without `rank*` | the pinned cache the running world-app uses |
 | `wheels/antlr4_python3_runtime-4.9.3-py3-none-any.whl` | omegaconf's antlr4, which PyPI has only as an sdist | built once, below; unpacked without pip, `INSTALLER` is `zipfile` |
-| `app/` | cr13's `world_app/` and page, wm2's `hk_route.py`, wm6's `ulysses.py` and `pin.py`, `start.sh` without the download and the seed copy | source |
+| `app/` | cr13's `world_app/` and page, wm2's `hk_route.py`, wm6's `ulysses.py` and `pin.py`, `start.sh` without the download and the seed copy; generation runs `WORLD_AHEAD` segments ahead of the page (default 3) and the page keeps two clips waiting, so over a link with a second's round trip the next segment is asked for while a clip downloads | source |
+| `test_world.py` | the app's CPU tests (`python3 -I images/world/test_world.py`; the server tests need fastapi, httpx and pillow); not in the image | source |
 | `kwin.patch` | wm4's window-key RoPE cache against Iris's `causal_model.py`, off unless `ABOT_KWIN_CACHE=1` | source |
 | `t5-weights-only.patch` | Iris's `wan_wrapper.py:67` loads the T5 encoder with `weights_only=True` instead of `False` | source |
 | `sglang-radeon-abot.Dockerfile` | not built here: the Dockerfile of the image the runtime is exported from (below) | record |

@@ -29,7 +29,7 @@ class Config:
     out_fps: float = 16.0
     frames_per_block: int = 12
     max_seconds: float = 60.0
-    ahead: int = 2
+    ahead: int = 3
     idle_seconds: float = 90.0
     keep_seconds: float = 1800.0
     wait_seconds: float = 60.0
@@ -40,6 +40,11 @@ class Config:
     @property
     def max_blocks(self):
         return int(-(-self.max_seconds * self.out_fps // self.frames_per_block))
+
+
+def from_env(env):
+    return Config(max_seconds=float(env.get("WORLD_MAX_SECONDS", Config.max_seconds)),
+                  ahead=int(env.get("WORLD_AHEAD", Config.ahead)))
 
 
 @dataclass

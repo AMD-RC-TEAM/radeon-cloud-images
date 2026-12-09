@@ -2,7 +2,7 @@
 
   torchrun --nproc-per-node 4 -m world_app.main          (run from /opt/abot-world: Iris's paths are relative)
 
-Environment: WORLD_DECODE_DEVICE (default cuda:<N>), WORLD_MAX_SECONDS, WORLD_CLIP_FPS, CF_APP_KEY, PORT.
+Environment: WORLD_DECODE_DEVICE (default cuda:<N>), WORLD_MAX_SECONDS, WORLD_AHEAD, WORLD_CLIP_FPS, CF_APP_KEY, PORT.
 A failure on the GPUs ends the process; the Deployment restarts it.
 """
 import logging
@@ -83,7 +83,7 @@ def main():
     from world_app.decoder import Decoder
     from world_app.signing import Verifier
 
-    cfg = sessions.Config(max_seconds=float(os.environ.get("WORLD_MAX_SECONDS", 60)))
+    cfg = sessions.from_env(os.environ)
     clip_fps = float(os.environ.get("WORLD_CLIP_FPS", cfg.fps))
     sessions.clean_root(cfg.root)
     hub = sessions.Hub(cfg)
