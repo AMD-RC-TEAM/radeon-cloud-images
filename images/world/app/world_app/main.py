@@ -2,7 +2,8 @@
 
   torchrun --nproc-per-node 4 -m world_app.main          (run from /opt/abot-world: Iris's paths are relative)
 
-Environment: WORLD_DECODE_DEVICE (default cuda:<N>), WORLD_MAX_SECONDS, WORLD_AHEAD, WORLD_CLIP_FPS, CF_APP_KEY, PORT.
+Environment: WORLD_DECODE_DEVICE (default cuda:<N>), WORLD_MAX_SECONDS, WORLD_AHEAD, WORLD_IDLE_SECONDS,
+WORLD_SESSION_SECONDS, WORLD_CLIP_FPS, CF_APP_KEY, PORT.
 A failure on the GPUs ends the process; the Deployment restarts it.
 """
 import logging

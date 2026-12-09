@@ -31,6 +31,7 @@ class Config:
     max_seconds: float = 60.0
     ahead: int = 3
     idle_seconds: float = 90.0
+    session_seconds: float = 60.0   # wall clock from reserve, paused or not
     keep_seconds: float = 1800.0
     wait_seconds: float = 60.0
     fps: float = 7.5             # what the page shows until a world has measured it
@@ -44,7 +45,9 @@ class Config:
 
 def from_env(env):
     return Config(max_seconds=float(env.get("WORLD_MAX_SECONDS", Config.max_seconds)),
-                  ahead=int(env.get("WORLD_AHEAD", Config.ahead)))
+                  ahead=int(env.get("WORLD_AHEAD", Config.ahead)),
+                  idle_seconds=float(env.get("WORLD_IDLE_SECONDS", Config.idle_seconds)),
+                  session_seconds=float(env.get("WORLD_SESSION_SECONDS", Config.session_seconds)))
 
 
 @dataclass
@@ -74,6 +77,7 @@ class World:
     flush_sent: bool = False
     video: Optional[str] = None
     last_seen: float = 0.0
+    started_at: float = 0.0
     ended_at: float = 0.0
     error: Optional[str] = None
 
@@ -101,7 +105,9 @@ class Hub:
             wid = secrets.token_hex(8)
             d = Path(self.cfg.root) / wid
             d.mkdir(parents=True, exist_ok=True)
-            w = World(id=wid, owner=owner, mode=mode, dir=d, last_seen=self.clock(), seed=secrets.randbelow(2**31))
+            now = self.clock()
+            w = World(id=wid, owner=owner, mode=mode, dir=d, last_seen=now, started_at=now,
+                      seed=secrets.randbelow(2**31))
             self.worlds[wid] = w
             self.active = w
             return w
@@ -263,7 +269,8 @@ class Hub:
     def _expire(self):
         now = self.clock()
         w = self.active
-        if w is not None and w.state in ("starting", "running") and now - w.last_seen > self.cfg.idle_seconds:
+        if w is not None and w.state in ("starting", "running") and (
+                now - w.last_seen > self.cfg.idle_seconds or now - w.started_at > self.cfg.session_seconds):
             w.state = "ending"
             self.cond.notify_all()
         for wid, x in list(self.worlds.items()):

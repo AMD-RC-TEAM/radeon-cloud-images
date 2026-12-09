@@ -197,6 +197,31 @@ class HubTest(unittest.TestCase):
         self.assertNotIn(w.id, h.worlds)
         self.assertFalse(w.dir.exists())
 
+    def test_world_ends_at_session_seconds_paused_or_not(self):
+        """One world at a time: a page that keeps pausing under the idle timeout still lets go after a minute."""
+        h = hub(session_seconds=60, idle_seconds=90, ahead=1)
+        w = started(h)
+        h.next_job(0)
+        decoded(h, w, 0, 12)
+        h.clock.t += 59
+        self.assertIsNone(h.next_job(0))
+        self.assertEqual(w.state, "running")
+        h.clock.t += 2
+        self.assertEqual(h.next_job(0), ("flush", w.id))
+        decoded(h, w, -1, 5)
+        self.assertFalse(h.busy())
+        out = h.segment("u1", w.id, [])
+        self.assertEqual((out["clip"], out["done"]), (f"api/worlds/{w.id}/clips/0.mp4", False))
+        out = h.segment("u1", w.id, [])
+        self.assertEqual((out["clip"], out["done"]), (f"api/worlds/{w.id}/clips/1.mp4", True))
+        self.assertEqual(h.end("u1", w.id)["video"], f"api/worlds/{w.id}/video.mp4")
+
+    def test_session_and_idle_seconds_from_env(self):
+        cfg = sessions.from_env({})
+        self.assertEqual((cfg.session_seconds, cfg.idle_seconds), (60.0, 90.0))
+        cfg = sessions.from_env({"WORLD_SESSION_SECONDS": "45", "WORLD_IDLE_SECONDS": "30"})
+        self.assertEqual((cfg.session_seconds, cfg.idle_seconds), (45.0, 30.0))
+
     def test_drop_frees(self):
         h = hub()
         w = h.reserve("u1", "t2w")
