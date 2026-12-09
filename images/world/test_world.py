@@ -219,6 +219,14 @@ class PageTest(unittest.TestCase):
         body = re.search(r"function room\(\) \{(.*?)\n  \}", js, re.S).group(1)
         self.assertIn("player.clips.length < 2", body)
 
+    def test_preload_leaves_the_showing_video_alone(self):
+        """Loading the next clip into the video still on screen blanks it to the black stage until the new one plays."""
+        js = (Path(__file__).resolve().parent / "app" / "static" / "app.js").read_text()
+        preload = re.search(r"function preload\(\) \{(.*?)\n  \}", js, re.S).group(1)
+        self.assertIn("if (!next.hidden) return;", preload)
+        onplaying = re.search(r"v\.onplaying = \(\) => \{(.*?)\};", js, re.S).group(1)
+        self.assertLess(onplaying.index("old.hidden = true"), onplaying.index("preload()"))
+
 
 class ServerTest(unittest.TestCase):
     @classmethod

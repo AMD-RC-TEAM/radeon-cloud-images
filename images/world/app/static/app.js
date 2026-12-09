@@ -128,6 +128,8 @@
   }
   function preload() {
     const next = players[player.cur ^ 1], c = player.clips[0];
+    // Until the playing clip shows its first frame, the other video is still on screen.
+    if (!next.hidden) return;
     if (c && next.dataset.src !== c.url) { next.dataset.src = c.url; next.src = c.url; next.load(); }
   }
   function playNext() {
@@ -137,7 +139,7 @@
     const v = players[player.cur ^ 1], old = players[player.cur];
     if (v.dataset.src !== c.url) { v.dataset.src = c.url; v.src = c.url; }
     player.playing = true;
-    v.onplaying = () => { v.hidden = false; old.hidden = true; $("frame").hidden = true; };
+    v.onplaying = () => { v.hidden = false; old.hidden = true; $("frame").hidden = true; preload(); };
     v.onended = playNext;
     v.onerror = playNext;
     player.cur ^= 1;
