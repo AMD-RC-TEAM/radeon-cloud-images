@@ -16,7 +16,10 @@ pid=$!
 sleep 3
 $p dump --nonblocking --pid "$pid" > /tmp/dump.txt 2>&1 || { cat /tmp/dump.txt; echo "FAIL: py-spy dump"; kill $pid; exit 1; }
 cat /tmp/dump.txt
-grep -q rc_smoke_marker /tmp/dump.txt || { echo "FAIL: the marker frame is not in the dump"; kill $pid; exit 1; }
+# Match the stack line ("    rc_smoke_marker (<string>:N)"), not the "Process <pid>: <cmdline>" header, which also
+# contains the name because it is in the -c source.
+grep -qE '^[[:space:]]+rc_smoke_marker \(<string>:[0-9]+\)$' /tmp/dump.txt \
+  || { echo "FAIL: no rc_smoke_marker stack frame in the dump"; kill $pid; exit 1; }
 kill -0 $pid || { echo "FAIL: the process died"; exit 1; }
 kill $pid
 # the capture script's own tools are still there
