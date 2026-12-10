@@ -3,6 +3,7 @@
 Every call but /health must carry the proxy's signature. The log line per call has the route's template, never
 the path: the page's address holds the user's ticket, and ids are the user's.
 """
+import base64
 import logging
 import time
 from pathlib import Path
@@ -19,20 +20,24 @@ STATIC = Path(__file__).resolve().parent.parent / "static"
 PAGES = {"": ("index.html", "text/html; charset=utf-8"), "index.html": ("index.html", "text/html; charset=utf-8"),
          "app.css": ("app.css", "text/css; charset=utf-8"), "app.js": ("app.js", "text/javascript; charset=utf-8")}
 MAX_PROMPTS = 5
-STATS = ("clips", "stalls", "stall_ms", "max_stall_ms", "fetch_ms", "post_ms")
+STATS = ("clips", "stalls", "stall_ms", "max_stall_ms", "fetch_ms", "post_ms", "open_ms", "first_ms", "prompt_ms")
 
 
 def _page_stats(stats):
-    """The page's playback since its last call, as whole numbers, or None for anything else."""
+    """The page's playback since its last call, as whole numbers (a missing one is 0), or None for anything else."""
     if not isinstance(stats, dict):
         return None
     out = []
     for k in STATS:
-        v = stats.get(k)
+        v = stats.get(k, 0)
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 600_000:
             return None
         out.append(round(v))
     return out
+
+
+def _held(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 100 else None
 
 
 def _err(status, code, **headers):
@@ -87,9 +92,11 @@ def build(hub, verifier, static=STATIC):
         except Busy:
             return _err(503, "busy", **{"retry-after": "15"})
         try:
+            t = time.monotonic()
             png = firstframe.from_upload(image)
             global_prompt, enhanced = firstframe.describe(prompt)
             hub.begin(w, global_prompt, png)
+            log.info("first frame %.0fms", (time.monotonic() - t) * 1000)
         except firstframe.FirstFrameError as e:
             hub.drop(w, str(e))
             return _err(400, str(e))
@@ -117,11 +124,18 @@ def build(hub, verifier, static=STATIC):
             if reason:
                 return _err(400, reason)
             clean.append({"kind": kind, "text": text})
+        held = _held(body.get("held"))
         stats = _page_stats(body.get("stats"))
         if stats:
-            log.info("page clips %d stalls %d stall %dms max %dms fetch %dms post %dms", *stats)
+            log.info("page clips %d stalls %d stall %dms max %dms fetch %dms post %dms open %dms first %dms "
+                     "prompt %dms held %.2f", *stats, held or 0)
         try:
-            return hub.segment(request.state.user, wid, clean)
+            out = hub.segment(request.state.user, wid, clean, held)
+            # Each clip's bytes ride in the answer: a GET for it would cross the link once more before it plays.
+            for c in out["clips"]:
+                with open(hub.file(request.state.user, wid, c["clip"].rsplit("/", 1)[1]), "rb") as f:
+                    c["data"] = base64.b64encode(f.read()).decode()
+            return out
         except NotFound:
             return _err(404, "not_found")
         except RuntimeError:

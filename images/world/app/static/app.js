@@ -7,8 +7,8 @@
  *
  * The world advances one segment per POST: the proxy forwards plain HTTP only (no WebSocket or SSE), and each
  * POST counts against the app's per-minute limit; world holds a POST until a segment is ready and answers every
- * ready one. A segment is a short H.264 clip, fetched with GET (which the proxy does not count) as soon as it is
- * known, and played back to back: appended to one <video> through MediaSource when world turns it on
+ * ready one, each clip's bytes in the answer (a clip without them is fetched with GET). A segment is a short H.264
+ * clip, played back to back: appended to one <video> through MediaSource when world turns it on
  * (WORLD_PAGE_MSE), else on two alternating <video> elements.
  */
 (() => {
@@ -98,7 +98,7 @@
   document.querySelectorAll("[data-i18n]").forEach((n) => { n.textContent = t(n.dataset.i18n); });
 
   let image = null, kind = "object";
-  let w = null;          // the world: { id, max, clock, state, queue, done }
+  let w = null;          // the world: { id, max, clock, state, queue, done, marks, openedAt }
   let toastTimer = 0;
 
   function toast(msg) {
@@ -121,15 +121,21 @@
 
   // ---- the player: clips back to back, on one <video> through MediaSource or on two alternating ones ----
   // Downloaded before they are due, so the link's round trip never sits between two clips (12-10 on creative: a
-  // 0.75 s clip every 1.4 s). Playback starts, and restarts after running dry, with BUFFER clips downloaded.
+  // 0.75 s clip every 1.4 s). Playback starts with the first clip, and restarts after running dry with BUFFER.
   const BUFFER = 2;
+  // The first frame crosses the ~150 KB/s link before anything plays: about 100 KB (reports/cr32/upload).
+  const UPLOAD_WIDTH = 1280, UPLOAD_WEBP = 0.55, UPLOAD_JPEG = 0.45;
   const CODEC = 'video/mp4; codecs="avc1.640028"';
   const players = [$("v0"), $("v1")];
-  const player = { clips: [], cur: 0, playing: false, waiters: [], endedAt: 0, fetching: 0, mse: null, stats: newStats() };
+  const player = { clips: [], cur: 0, playing: false, started: false, waiters: [], endedAt: 0, fetching: 0, mse: null,
+    stats: newStats() };
 
   // What the page saw since its last segments call, sent with the next one: world logs it. A stall is the time
-  // from one clip's end to the next one's first frame; stalls counts those of 100 ms or more.
-  function newStats() { return { clips: 0, stalls: 0, stall_ms: 0, max_stall_ms: 0, fetch_ms: 0, post_ms: 0 }; }
+  // from one clip's end to the next one's first frame; stalls counts those of 100 ms or more. open: Enter to the
+  // first frame (world's answer); first: that to the first clip playing; prompt: Apply to the first clip it changed.
+  function newStats() {
+    return { clips: 0, stalls: 0, stall_ms: 0, max_stall_ms: 0, fetch_ms: 0, post_ms: 0, open_ms: 0, first_ms: 0, prompt_ms: 0 };
+  }
   function takeStats() { const s = player.stats; player.stats = newStats(); return s; }
   function stall() {
     if (!player.endedAt) return;
@@ -140,8 +146,31 @@
     if (ms >= 100) player.stats.stalls++;
   }
   const wake = () => player.waiters.splice(0).forEach((f) => f());
+  // A clip on screen: the opening's and the prompts' latencies end here.
+  function shown(c) {
+    player.stats.clips++;
+    if (!w) return;
+    const now = performance.now();
+    if (w.openedAt) { player.stats.first_ms = now - w.openedAt; w.openedAt = 0; }
+    w.marks = w.marks.filter((m) => {
+      if (c.start < m.at - 0.001) return true;
+      player.stats.prompt_ms = Math.max(player.stats.prompt_ms, now - m.t0);
+      return false;
+    });
+  }
 
-  function enqueue(clip) { player.clips.push(clip); pump(); }
+  function enqueue(clip) {
+    player.clips.push(clip);
+    if (clip.data) { unpack(clip); kick(); }
+    pump();
+  }
+  // The bytes from the segments answer, as fetched ones would be.
+  function unpack(c) {
+    const s = atob(c.data), a = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
+    if (player.mse) c.data = a.buffer; else { c.data = null; c.blob = URL.createObjectURL(new Blob([a], { type: "video/mp4" })); }
+    c.fetching = c.ready = true;
+  }
   // In order, at most three at a time: the next clips first, without starving the link.
   function pump() {
     for (const c of player.clips) {
@@ -163,7 +192,7 @@
   }
   function readyClips() { let n = 0; while (n < player.clips.length && player.clips[n].ready) n++; return n; }
   // Under one clip waiting the page slows down a little, over three it catches up.
-  function pace(v, n) { v.defaultPlaybackRate = v.playbackRate = n < 1 ? 0.9 : n > 3 ? 1.05 : 1; }
+  function pace(v, n) { v.defaultPlaybackRate = v.playbackRate = n < 1 ? 0.9 : n > 4 ? 1.15 : n > 3 ? 1.05 : 1; }
   function kick() {
     if (player.mse) return mseKick();
     if (player.playing) return preload();
@@ -190,10 +219,10 @@
     const v = players[player.cur ^ 1], old = players[player.cur];
     setSrc(v, c.blob);
     pace(v, readyClips());
-    player.playing = true;
+    player.playing = player.started = true;
     let first = true;
     v.onplaying = () => {
-      if (first) { first = false; player.stats.clips++; stall(); }
+      if (first) { first = false; shown(c); stall(); }
       v.hidden = false; old.hidden = true; $("frame").hidden = true; preload();
     };
     v.onended = v.onerror = () => { player.endedAt = performance.now(); playNext(); };
@@ -230,7 +259,7 @@
     v.ontimeupdate = () => {
       const s = m.shown;
       while (s.length > 1 && v.currentTime >= s[0].t1) { s.shift(); wake(); }
-      if (s[0] && w && w.clock !== s[0].c.end) { w.clock = s[0].c.end; tick(); player.stats.clips++; }
+      if (s[0] && w && w.clock !== s[0].c.end) { w.clock = s[0].c.end; tick(); shown(s[0].c); }
       pace(v, ahead(m) - 1 + readyClips());
     };
     v.onended = () => { player.playing = false; m.shown = []; wake(); };
@@ -279,19 +308,27 @@
     // Ran dry on the world's last clip: nothing more will play.
     if (!n && last) { m.shown = []; wake(); return; }
     if (!n || (n < BUFFER && !last)) return;
-    player.playing = true;
+    player.playing = player.started = true;
     if (!w || w.state !== "paused") v.play().catch(() => {});
   }
 
   // Up to four clips wait behind the one playing, more than BUFFER: while it fills, the page still asks for segments.
   function waiting() { return player.clips.length + (player.mse ? Math.max(0, ahead(player.mse) - 1) : 0); }
   function room() {
-    if (waiting() < 4) return Promise.resolve();
+    if (waiting() < 4 || (w && w.queue.length)) return Promise.resolve();
     return new Promise((r) => player.waiters.push(r));
+  }
+  // What the page holds ahead of its playhead, in clips: world generates only so far ahead of the picture.
+  function held() {
+    const m = player.mse, v = players[m ? 0 : player.cur], t = v.currentTime;
+    let left = 0;
+    if (m && m.shown[0]) left = (m.shown[0].t1 - t) / (m.shown[0].t1 - m.shown[0].t0);
+    else if (!m && player.playing && v.duration > 0) left = (v.duration - t) / v.duration;
+    return Math.round((waiting() + Math.min(1, Math.max(0, left || 0))) * 100) / 100;
   }
   function stopPlayer() {
     player.clips.forEach((c) => { if (c.blob && c.blob.startsWith("blob:")) URL.revokeObjectURL(c.blob); });
-    player.clips = []; player.playing = false; player.endedAt = 0; player.mse = null; player.cur = 0; wake();
+    player.clips = []; player.playing = player.started = false; player.endedAt = 0; player.mse = null; player.cur = 0; wake();
     players.forEach((v) => {
       v.pause(); v.onended = v.onplaying = v.onerror = null;
       v.onwaiting = v.ontimeupdate = null;
@@ -310,10 +347,12 @@
     // Downscaled before upload: the proxy takes at most 2 MB per request.
     const img = new Image();
     img.onload = () => {
-      const c = document.createElement("canvas"), k = Math.min(1, 1280 / img.width);
+      const c = document.createElement("canvas"), k = Math.min(1, UPLOAD_WIDTH / img.width);
       c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-      image = c.toDataURL("image/jpeg", 0.85);
+      // About 100 KB over the ~150 KB/s link; browsers without a WebP encoder (Safari) hand back PNG, so JPEG then.
+      const webp = c.toDataURL("image/webp", UPLOAD_WEBP);
+      image = webp.startsWith("data:image/webp") ? webp : c.toDataURL("image/jpeg", UPLOAD_JPEG);
       $("dropImg").src = image; $("dropImg").hidden = false;
       $("dropText").firstElementChild.textContent = f.name;
       URL.revokeObjectURL(img.src);
@@ -334,9 +373,12 @@
     $("entering").hidden = false;
     $("enteringText").textContent = t("Entering the world");
     w = null; setState("entering");
+    const t0 = performance.now();
     try {
       const r = await call("api/worlds", { mode: "i2w", prompt, image });
-      w = { id: r.id, max: r.max_seconds, clock: 0, queue: [], state: "entering", done: false };
+      w = { id: r.id, max: r.max_seconds, clock: 0, queue: [], state: "entering", done: false, marks: [],
+        openedAt: performance.now() };
+      player.stats.open_ms = w.openedAt - t0;
       player.mse = r.mse && window.MediaSource && MediaSource.isTypeSupported(CODEC) ? openMse() : null;
       showFps(r.fps);
       $("lag").textContent = `${t("Lag about")} ${Math.round(r.lag_seconds)} ${t("s")}`;
@@ -394,7 +436,7 @@
       let r;
       try {
         r = await call(`api/worlds/${w.id}/segments`,
-          { prompts: sending.map((q) => ({ kind: q.kind, text: q.text })), stats: takeStats() });
+          { prompts: sending.map((q) => ({ kind: q.kind, text: q.text })), stats: takeStats(), held: held() });
       } catch (err) {
         if (w !== me) return;
         if (err.rejected) { sending.forEach(reject); toast(t(err.code)); continue; }
@@ -405,7 +447,7 @@
       if (w !== me || r.world !== w.id) return;
       sending.forEach((q, i) => settle(q, r.applied[i]));
       showFps(r.fps);
-      for (const c of r.clips) enqueue({ url: c.clip, start: c.start, end: c.end });
+      for (const c of r.clips) enqueue({ url: c.clip, start: c.start, end: c.end, data: c.data });
       if (r.done) { w.done = true; kick(); await drained(); return finish(); }
     }
   }
@@ -418,6 +460,7 @@
   function settle(q, applied) {
     q.li.classList.remove("queued");
     q.li.querySelector(".at").textContent = applied ? fmt(applied.at) : t("Not applied");
+    if (applied) w.marks.push({ at: applied.at, t0: q.t0 });
     if (applied && applied.motion && applied.motion.length) {
       const p = el("div", "reading");
       p.append(`${t("Camera, read from the prompt")}: `, el("b", null, applied.motion.join(" · ")));
@@ -438,8 +481,9 @@
     head.append(el("span", "tag", t(KINDS[kind])), el("span", "at", t("Next segment")));
     li.append(head, el("div", null, text));
     $("log").append(li); li.scrollIntoView({ block: "nearest" });
-    w.queue.push({ kind, text, li });
+    w.queue.push({ kind, text, li, t0: performance.now() });
     $("prompt").value = "";
+    wake();
   });
   function setKind(k) {
     kind = k;

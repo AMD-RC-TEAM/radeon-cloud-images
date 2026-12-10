@@ -48,8 +48,10 @@ def _schedule(hub, ranks, engine, decoder):
             if job is None:
                 continue
             if job[0] == "start":
+                t = time.monotonic()
                 ranks.send(("start",) + job[2:])
                 engine.start(*job[2:])
+                log.info("start %.2fs", time.monotonic() - t)
             elif job[0] == "step":
                 _, wid, block, keys, local = job
                 t = time.monotonic()
@@ -85,10 +87,9 @@ def main():
     from world_app.signing import Verifier
 
     cfg = sessions.from_env(os.environ)
-    clip_fps = float(os.environ.get("WORLD_CLIP_FPS", cfg.fps))
     sessions.clean_root(cfg.root)
     hub = sessions.Hub(cfg)
-    decoder = Decoder(engine.config, os.environ.get("WORLD_DECODE_DEVICE", f"cuda:{world}"), cfg.out_fps, clip_fps,
+    decoder = Decoder(engine.config, os.environ.get("WORLD_DECODE_DEVICE", f"cuda:{world}"), cfg.out_fps, cfg.clip_fps,
                       hub.on_frames, lambda tb: _fatal("decoder: " + tb))
     threading.Thread(target=_schedule, args=(hub, ranks, engine, decoder), daemon=True, name="scheduler").start()
 

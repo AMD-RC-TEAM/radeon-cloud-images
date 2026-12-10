@@ -5,6 +5,7 @@ engine's next command; the decoder's reader thread hands back frames with on_fra
 block decodes to (12 frames). Generation runs at most AHEAD segments ahead of the page, so a prompt reaches the
 picture a few seconds after it is posted, and a paused page stops the GPUs instead of filling memory.
 """
+import logging
 import os
 import secrets
 import shutil
@@ -15,6 +16,8 @@ from pathlib import Path
 from typing import List, Optional
 
 from world_app.motion import Steering
+
+log = logging.getLogger("world")
 
 class Busy(Exception):
     """Another world holds the GPUs."""
@@ -35,6 +38,7 @@ class Config:
     keep_seconds: float = 1800.0
     wait_seconds: float = 60.0
     fps: float = 7.5             # what the page shows until a world has measured it
+    clip_fps: float = 7.5        # the rate a clip plays at on the page (media.py), so what it holds plays out
     lag_seconds: float = 6.0
     page_mse: bool = False       # the page plays clips through MediaSource on one <video>
     root: str = "/tmp/worlds"
@@ -49,6 +53,7 @@ def from_env(env):
                   ahead=int(env.get("WORLD_AHEAD", Config.ahead)),
                   idle_seconds=float(env.get("WORLD_IDLE_SECONDS", Config.idle_seconds)),
                   session_seconds=float(env.get("WORLD_SESSION_SECONDS", Config.session_seconds)),
+                  clip_fps=float(env.get("WORLD_CLIP_FPS", Config.clip_fps)),
                   page_mse=env.get("WORLD_PAGE_MSE", "0") == "1")
 
 
@@ -76,10 +81,14 @@ class World:
     frames: int = 0
     segments: List[Segment] = field(default_factory=list)
     fetched: int = 0
+    held: float = 0.0            # clips the page held ahead of its playhead at its last call
+    held_at: float = 0.0
+    marks: list = field(default_factory=list)   # (block, when) of each prompt, until its block's clip is made
     flush_sent: bool = False
     video: Optional[str] = None
     last_seen: float = 0.0
     started_at: float = 0.0
+    begun_at: float = 0.0
     ended_at: float = 0.0
     error: Optional[str] = None
 
@@ -126,7 +135,7 @@ class Hub:
             if w.state != "preparing":
                 raise NotFound()
             w.global_prompt, w.first_frame, w.state = global_prompt, first_frame_png, "starting"
-            w.last_seen = self.clock()
+            w.last_seen = w.begun_at = self.clock()
             self.cond.notify_all()
 
     def get(self, owner, wid):
@@ -137,16 +146,20 @@ class Hub:
             w.last_seen = self.clock()
             return w
 
-    def segment(self, owner, wid, prompts):
+    def segment(self, owner, wid, prompts, held=None):
         """Applies prompts to the blocks not yet generated, then waits for a segment the page has not had; answers
-        every such segment at once."""
+        every such segment at once. held: the clips the page holds ahead of its playhead."""
         with self.cond:
             w = self.get(owner, wid)
+            if held is not None:
+                w.held, w.held_at = held, self.clock()
             at = w.submitted * self.cfg.frames_per_block / self.cfg.out_fps
             applied = []
             if w.state in ("starting", "running"):
                 for p in prompts:
                     applied.append({"motion": w.steering.apply(p["kind"], p["text"]), "at": at})
+                if prompts:
+                    w.marks.append((w.submitted, self.clock()))
             self.cond.notify_all()
             deadline = self.clock() + self.cfg.wait_seconds
             while w.fetched >= len(w.segments) and not self._drained(w) and w.error is None:
@@ -204,7 +217,8 @@ class Hub:
             w = self.active
             job = self._job(w) if w else None
             if job is None:
-                self.cond.wait(timeout)
+                # What the page holds plays out with no call to say so: look again soon.
+                self.cond.wait(min(timeout, 0.1))
                 w = self.active
                 job = self._job(w) if w else None
             return job
@@ -218,7 +232,7 @@ class Hub:
         if w.state == "running":
             in_flight = w.submitted - w.decoded
             unfetched = len(w.segments) - w.fetched
-            if in_flight + unfetched < self.cfg.ahead:
+            if in_flight + unfetched + self._held(w) < self.cfg.ahead:
                 b = w.submitted
                 w.submitted += 1
                 return ("step", w.id, b, tuple(w.steering.keys), w.steering.local())
@@ -243,7 +257,13 @@ class Hub:
                 w.decoded += 1
             w.frames += n
             if clip:
+                if not w.segments:
+                    log.info("first clip %.0fms after the world began", (now - w.begun_at) * 1000)
                 w.segments.append(Segment(len(w.segments), start, w.frames / self.cfg.out_fps, clip))
+            if block >= 0:
+                for b, t in [m for m in w.marks if m[0] <= block]:
+                    log.info("prompt reached block %d %.0fms after it came", block, (now - t) * 1000)
+                w.marks = [m for m in w.marks if m[0] > block]
             if block < 0:
                 w.video, w.state, w.ended_at = video, "ended", self.clock()
                 if self.active is w:
@@ -265,6 +285,10 @@ class Hub:
             self.cond.notify_all()
 
     # ---- both ----
+
+    def _held(self, w):
+        played = (self.clock() - w.held_at) * self.cfg.clip_fps / self.cfg.frames_per_block
+        return max(0.0, w.held - played)
 
     def _drained(self, w):
         return w.state == "ended" and w.fetched >= len(w.segments)

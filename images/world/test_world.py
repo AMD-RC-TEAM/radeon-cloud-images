@@ -40,6 +40,20 @@ def decoded(h, w, block, n):
     h.on_frames(w.id, block, n, clip, video)
 
 
+def _media():
+    """media.py imports imageio at the top; clip_params needs none of it."""
+    if "imageio" not in sys.modules:
+        try:
+            import imageio.v2  # noqa: F401
+        except ImportError:
+            import types
+            stub = types.ModuleType("imageio")
+            stub.v2 = types.ModuleType("imageio.v2")
+            sys.modules["imageio"], sys.modules["imageio.v2"] = stub, stub.v2
+    from world_app import media
+    return media
+
+
 def hub(**kw):
     root = tempfile.mkdtemp()
     cfg = sessions.Config(root=root, wait_seconds=0.2, **kw)
@@ -219,6 +233,9 @@ class HubTest(unittest.TestCase):
         cfg = sessions.from_env({"WORLD_SESSION_SECONDS": "45", "WORLD_IDLE_SECONDS": "30"})
         self.assertEqual((cfg.session_seconds, cfg.idle_seconds), (45.0, 30.0))
 
+    def test_fifteen_seconds_are_twenty_blocks(self):
+        self.assertEqual(sessions.from_env({"WORLD_MAX_SECONDS": "15"}).max_blocks, 20)
+
     def test_segments_answer_every_ready_clip_and_wait_for_one(self):
         """Clips ready while the page's last call crossed the link come back in one answer, not one call each."""
         h = hub(ahead=3)
@@ -254,6 +271,41 @@ class HubTest(unittest.TestCase):
         started(h)
         self.assertEqual([(h.next_job(0) or ("wait",))[0] for _ in range(4)], ["step", "step", "step", "wait"])
 
+    def test_what_the_page_holds_counts_against_ahead_and_plays_out(self):
+        """The page reports the clips it holds ahead of its playhead; they count like unfetched ones and play out at
+        WORLD_CLIP_FPS, so generation stays a fixed number of clips ahead of the picture, not of the last call."""
+        self.assertEqual(sessions.from_env({"WORLD_CLIP_FPS": "9"}).clip_fps, 9.0)
+        h = hub(ahead=2, clip_fps=9)
+        h.cfg.wait_seconds = 0
+        w = started(h)
+        h.segment("u1", w.id, [], held=1.5)
+        self.assertEqual(h.next_job(0)[:3], ("step", w.id, 0))   # 0 + 1.5 < 2
+        self.assertIsNone(h.next_job(0))                          # 1 + 1.5
+        h.clock.t += 12 / 9                                        # one clip played out: 1 + 0.5
+        self.assertEqual(h.next_job(0)[2], 1)
+        h.segment("u1", w.id, [], held=0)
+        self.assertIsNone(h.next_job(0))                          # two in flight
+
+    def test_prompt_and_first_clip_times_are_logged(self):
+        h = hub(ahead=2)
+        h.cfg.wait_seconds = 0
+        w = started(h)
+        h.next_job(0), h.next_job(0)
+        h.clock.t += 1.5
+        with self.assertLogs("world", "INFO") as logs:
+            decoded(h, w, 0, 12)
+        self.assertIn("first clip 1500ms after the world began", "\n".join(logs.output))
+        out = h.segment("u1", w.id, [{"kind": "camera", "text": "向左转"}])
+        self.assertEqual(out["applied"][0]["at"], 1.5)                # block 2: blocks 0 and 1 were already sent
+        h.clock.t += 0.5
+        decoded(h, w, 1, 12)
+        self.assertEqual(h.next_job(0)[2], 2)
+        h.clock.t += 1.25
+        with self.assertLogs("world", "INFO") as logs:
+            decoded(h, w, 2, 12)
+        self.assertIn("prompt reached block 2 1750ms after it came", "\n".join(logs.output))
+        self.assertEqual(w.marks, [])
+
     def test_page_mse_only_when_world_page_mse_says_so(self):
         self.assertFalse(sessions.from_env({}).page_mse)
         self.assertFalse(sessions.from_env({"WORLD_PAGE_MSE": "0"}).page_mse)
@@ -264,10 +316,20 @@ class MediaTest(unittest.TestCase):
     def test_clips_are_fragmented_for_media_source_and_the_world_is_not(self):
         """MediaSource takes fragmented MP4 only; a plain <video> plays it too. The saved world.mp4 stays faststart."""
         src = (Path(__file__).resolve().parent / "app" / "world_app" / "media.py").read_text()
-        clip = re.search(r"CLIP_FFMPEG = (\[.*?\])", src, re.S).group(1)
-        self.assertIn('"+frag_keyframe+empty_moov+default_base_moof"', clip)
+        frag = ["-movflags", "+frag_keyframe+empty_moov+default_base_moof"]
+        p = _media().clip_params({})
+        self.assertEqual(p[-2:], frag)
+        self.assertEqual(p[p.index("-crf") + 1], "23")
         # the page asks MediaSource for avc1.640028: High profile, level 4.0
-        self.assertIn('"-profile:v", "high", "-level:v", "4.0"', clip)
+        i = p.index("-profile:v")
+        self.assertEqual(p[i:i + 4], ["-profile:v", "high", "-level:v", "4.0"])
+        self.assertTrue("-vf" not in p and "-maxrate" not in p)
+        q = _media().clip_params({"WORLD_CLIP_WIDTH": "832", "WORLD_CLIP_CRF": "28", "WORLD_CLIP_MAXRATE": "350"})
+        self.assertEqual(q[q.index("-crf") + 1], "28")
+        i = q.index("-maxrate")
+        self.assertEqual(q[i:i + 4], ["-maxrate", "350k", "-bufsize", "700k"])
+        self.assertEqual(q[q.index("-vf") + 1], "scale=832:-16")
+        self.assertEqual(q[-2:], frag)
         self.assertIn('"+faststart"', re.search(r"^FFMPEG = (\[.*?\])", src, re.S | re.M).group(1))
         self.assertRegex(_fn_py(src, "clip"), r"self\._open\(path, self\.clip_fps, CLIP_FFMPEG\)")
         self.assertNotIn("CLIP_FFMPEG", _fn_py(src, "append"))
@@ -302,10 +364,11 @@ class PageTest(unittest.TestCase):
         self.assertIn("player.fetching--", pump)
 
     def test_playback_rate_follows_the_buffer(self):
-        """Under one clip waiting the page slows to 0.9, over three it speeds up to 1.05, else it plays at 1."""
+        """Under one clip waiting the page slows to 0.9, over three it speeds up to 1.05, over four to 1.15, else it
+        plays at 1."""
         js = _js()
         pace = _fn(js, "pace")
-        self.assertRegex(pace, r"n < 1 \? 0\.9 : n > 3 \? 1\.05 : 1")
+        self.assertRegex(pace, r"n < 1 \? 0\.9 : n > 4 \? 1\.15 : n > 3 \? 1\.05 : 1")
         self.assertIn("v.defaultPlaybackRate = v.playbackRate", pace)
         self.assertIn("pace(", _fn(js, "playNext"))
         self.assertIn("pace(", _fn(js, "mseKick"))
@@ -378,6 +441,61 @@ class PageTest(unittest.TestCase):
         js = _js()
         self.assertIn("waiting() < 4", _fn(js, "room"))
         self.assertIn("player.clips.length + ", _fn(js, "waiting"))
+
+    def test_clips_that_come_with_their_bytes_skip_the_download(self):
+        js = _js()
+        self.assertIn("data: c.data", _fn(js, "loop"))
+        enqueue = _fn(js, "enqueue")
+        self.assertIn("unpack(clip)", enqueue)
+        unpack = _fn(js, "unpack")
+        self.assertIn("atob(", unpack)
+        self.assertIn("c.fetching = c.ready = true", unpack)
+
+    def test_prompts_do_not_wait_for_room(self):
+        """A prompt goes out with the next segments call even while four clips wait: otherwise it waits for one of
+        them to play first."""
+        js = _js()
+        self.assertIn("w.queue.length", _fn(js, "room"))
+        submit = re.search(r'\$\("promptForm"\)\.addEventListener\("submit", \(e\) => \{(.*?)\n  \}\);', js, re.S)
+        self.assertIn("wake()", submit.group(1))
+        self.assertIn("t0: performance.now()", submit.group(1))
+
+    def test_first_frame_uploads_small(self):
+        """The link to world carries about 150 KB/s: the first frame goes up at about 100 KB (reports/cr32/upload/sizes.md)."""
+        js = _js()
+        m = re.search(r"const UPLOAD_WIDTH = (\d+), UPLOAD_WEBP = ([\d.]+), UPLOAD_JPEG = ([\d.]+);", js)
+        self.assertEqual(m.groups(), ("1280", "0.55", "0.45"))
+        upload = re.search(r'\$\("file"\)\.addEventListener\("change", \(\) => \{(.*?)\n  \}\);', js, re.S).group(1)
+        self.assertIn("UPLOAD_WIDTH / img.width", upload)
+        self.assertIn('toDataURL("image/webp", UPLOAD_WEBP)', upload)
+        self.assertIn('toDataURL("image/jpeg", UPLOAD_JPEG)', upload)
+        self.assertNotIn("1280 / img.width", upload)
+
+    def test_playback_starts_with_buffer_clips_every_time(self):
+        """Playback starts, and restarts after running dry, with BUFFER clips in hand (12-10: the first clip alone ran
+        dry before the second came over the link)."""
+        js = _js()
+        kick, mse_kick = _fn(js, "kick"), _fn(js, "mseKick")
+        self.assertNotIn("player.started ? BUFFER : 1", kick)
+        self.assertNotIn("player.started ? BUFFER : 1", mse_kick)
+        self.assertIn("n >= BUFFER", kick)
+        self.assertIn("n < BUFFER && !last", mse_kick)
+        self.assertIn("player.started = false", _fn(js, "stopPlayer"))
+
+    def test_page_reports_what_it_holds_and_its_latencies(self):
+        """world paces generation by held (sessions.Hub); open, first and prompt split the page's latency."""
+        js = _js()
+        self.assertIn("held: held()", _fn(js, "loop"))
+        stats = _fn(js, "newStats")
+        for k in ("open_ms", "first_ms", "prompt_ms"):
+            self.assertIn(f"{k}: 0", stats)
+        shown = _fn(js, "shown")
+        self.assertIn("player.stats.clips++", shown)
+        self.assertIn("first_ms", shown)
+        self.assertIn("prompt_ms", shown)
+        self.assertIn("shown(c)", _fn(js, "playNext"))
+        self.assertIn("shown(s[0].c)", _fn(js, "openMse"))
+        self.assertIn("w.marks.push", _fn(js, "settle"))
 
     def test_videos_without_a_src_yet(self):
         """dataset.src is undefined until a video gets its first clip: reading it as a string threw on Enter."""
@@ -514,6 +632,8 @@ class ServerTest(unittest.TestCase):
         decoded(h, w, 0, 12)
         r = c.post(f"/api/worlds/{w.id}/segments", json={"prompts": [{"kind": "object", "text": "一头鹿"}]})
         self.assertEqual([x["clip"] for x in r.json()["clips"]], [f"api/worlds/{w.id}/clips/0.mp4"])
+        # The clip's bytes ride in the answer: no GET, so no second trip over the link, before it can play.
+        self.assertEqual(base64.b64decode(r.json()["clips"][0]["data"]), b"clip0")
         self.assertEqual(c.get(f"/api/worlds/{w.id}/clips/0.mp4").content, b"clip0")
         r = c.post(f"/api/worlds/{w.id}/segments", json={"prompts": [{"kind": "object", "text": "porn"}]})
         self.assertEqual((r.status_code, r.json()), (400, {"error": "blocked"}))
@@ -523,7 +643,9 @@ class ServerTest(unittest.TestCase):
     def test_page_reports_its_playback(self):
         """The page's own stalls reach world's log: the only way to see a real browser's playback over the link."""
         h, c = self.client()
-        r = c.post("/api/worlds", json={"mode": "i2w", "image": self.picture()})
+        with self.assertLogs("world", "INFO") as logs:
+            r = c.post("/api/worlds", json={"mode": "i2w", "image": self.picture()})
+        self.assertRegex("\n".join(logs.output), r"first frame \d+ms")
         w = h.worlds[r.json()["id"]]
         h.next_job(0), h.next_job(0)
         decoded(h, w, 0, 12)
@@ -534,8 +656,17 @@ class ServerTest(unittest.TestCase):
         with self.assertLogs("world", "INFO") as logs:
             r = c.post(f"/api/worlds/{w.id}/segments", json={"prompts": [], "stats": stats})
         self.assertEqual(r.status_code, 200)
-        self.assertIn("page clips 3 stalls 1 stall 421ms max 300ms fetch 650ms post 700ms", "\n".join(logs.output))
+        self.assertIn("page clips 3 stalls 1 stall 421ms max 300ms fetch 650ms post 700ms open 0ms first 0ms "
+                      "prompt 0ms held 0.00", "\n".join(logs.output))
         self.assertNotIn(w.id, "\n".join(logs.output))
+        stats.update(open_ms=1800.2, first_ms=2400, prompt_ms=3900)
+        with self.assertLogs("world", "INFO") as logs:
+            c.post(f"/api/worlds/{w.id}/segments", json={"prompts": [], "stats": stats, "held": 1.25})
+        self.assertIn("open 1800ms first 2400ms prompt 3900ms held 1.25", "\n".join(logs.output))
+        self.assertEqual(w.held, 1.25)
+        for bad in (-1, 101, "2", True):
+            c.post(f"/api/worlds/{w.id}/segments", json={"prompts": [], "held": bad})
+            self.assertEqual(w.held, 1.25, bad)
         for bad in ("lots", {"clips": "3"}, {"clips": -1}, {"stall_ms": 1e12}):
             with self.assertLogs("world", "INFO") as logs:
                 r = c.post(f"/api/worlds/{w.id}/segments", json={"prompts": [], "stats": bad})

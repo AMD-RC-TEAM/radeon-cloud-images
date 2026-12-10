@@ -48,10 +48,12 @@ def describe(prompt):
 
 
 def preview(png):
-    """A JPEG data URL of the first frame for the page (img-src allows data:)."""
+    """A small JPEG data URL of the first frame for the page (img-src allows data:): it shows only until the first
+    clip plays, and it crosses the ~150 KB/s link before the page can show anything."""
     img = Image.open(io.BytesIO(png)).convert("RGB")
+    img.thumbnail((640, 640))
     buf = io.BytesIO()
-    img.save(buf, "JPEG", quality=85)
+    img.save(buf, "JPEG", quality=70)
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
 
 

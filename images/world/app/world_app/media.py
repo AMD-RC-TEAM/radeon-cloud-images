@@ -1,13 +1,27 @@
 """H.264 files for the page: a short clip per segment, played at the generation rate, and the whole world at 16 fps."""
+import os
 from pathlib import Path
 
 import imageio.v2 as imageio
 
 # yuv420p and faststart: what every browser's <video> plays from a plain GET.
 FFMPEG = ["-preset", "veryfast", "-crf", "23", "-movflags", "+faststart"]
-# Clips are fragmented MP4, which MediaSource takes and a plain <video> plays; the page asks for avc1.640028.
-CLIP_FFMPEG = ["-preset", "veryfast", "-crf", "23", "-profile:v", "high", "-level:v", "4.0",
-               "-movflags", "+frag_keyframe+empty_moov+default_base_moof"]
+
+
+def clip_params(env=os.environ):
+    """Clips are fragmented MP4, which MediaSource takes and a plain <video> plays; the page asks for avc1.640028.
+    The link to the page carries about 150 KB/s per connection (12-10), and a 12-frame clip of a detailed photo at
+    1280x704 and crf 23 is about 550 KB: WORLD_CLIP_WIDTH, WORLD_CLIP_CRF and WORLD_CLIP_MAXRATE (kbit/s) bound it."""
+    p = ["-preset", "veryfast", "-crf", env.get("WORLD_CLIP_CRF", "23"), "-profile:v", "high", "-level:v", "4.0"]
+    if env.get("WORLD_CLIP_MAXRATE"):
+        k = int(env["WORLD_CLIP_MAXRATE"])
+        p += ["-maxrate", f"{k}k", "-bufsize", f"{2 * k}k"]
+    if env.get("WORLD_CLIP_WIDTH"):
+        p += ["-vf", f"scale={int(env['WORLD_CLIP_WIDTH'])}:-16"]
+    return p + ["-movflags", "+frag_keyframe+empty_moov+default_base_moof"]
+
+
+CLIP_FFMPEG = clip_params()
 
 
 class WorldMedia:
