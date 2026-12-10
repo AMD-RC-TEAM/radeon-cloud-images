@@ -301,6 +301,10 @@ def _smoke_in(ns, m, candidate):
                # /dev/kfd and /dev/dri. They change nothing for images that run as root.
                "securityContext": {"supplementalGroups": [44, 993]},
                "containers": [{"name": "smoke", "image": candidate, "command": ["/bin/bash", "-c", smoke_command(m)],
+                               # image.yaml `smoke_seccomp: RuntimeDefault`: run the smoke under the seccomp profile the
+                               # image's production pods use (some syscalls, e.g. set_mempolicy, are refused there)
+                               **({"securityContext": {"seccompProfile": {"type": str(m["smoke_seccomp"])}}}
+                                  if m.get("smoke_seccomp") else {}),
                                "env": [{"name": "SMOKE_MODEL_DIR", "value": "/models/Qwen2.5-0.5B-Instruct"},
                                        {"name": "HF_ENDPOINT", "value": HF_ENDPOINT},
                                        # Persistent HF cache on the CI node (seeded with Qwen3-8B and the SD1.5 fp16

@@ -1,0 +1,35 @@
+#!/bin/sh
+# Start the Strata server with radeon-engine5's armC config for Qwen4-35B-A3B. Settings from the environment:
+#   MODEL (Q8_0 GGUF, mounted read-only, checked by size and first-64MiB sha256), STRATA_STAGE (the derived pack/, expert profile and mtp-rt/, mounted read-only,
+#   with a SHA256SUMS file whose own sha256 must equal STRATA_STAGE_SUMS_SHA256), STRATA_RUN_DIR (writable, default /tmp/strata: the server
+#   writes <config>.shared-settings.json next to the config), STRATA_PORT,
+#   STRATA_CONV_CACHE_MIB (host-RAM conversation cache, default 24576), STRATA_MODEL_NAME (served alias override),
+#   STRATA_DF2_PACK / STRATA_DF2_SHA256 (DFlash2 draft pack, mounted read-only, sha-checked). Extra arguments go to serve/server.py.
+# --offline: no remote image fetches and no MCP/tool subprocesses (a text model behind the Token Factory router).
+# Refuses to start if any staged file differs from the pinned sums. Readiness: GET /health; /v1/models lists the alias.
+set -eu
+ulimit -c 0
+[ -r "$MODEL" ] || { echo "tf-serve: model file not found or not readable: $MODEL" >&2; exit 1; }
+# Cheap check that MODEL is the gated GGUF (a full sha256 of 59 GB takes minutes): its size and the sha256 of its first
+# 64 MiB must equal STRATA_MODEL_SIZE / STRATA_MODEL_HEAD_SHA256 (set both empty to skip, e.g. for another model).
+if [ -n "${STRATA_MODEL_SIZE:-}${STRATA_MODEL_HEAD_SHA256:-}" ]; then
+  size=$(stat -L -c %s "$MODEL"); head=$(head -c 67108864 "$MODEL" | sha256sum | cut -d' ' -f1)
+  [ "$size" = "${STRATA_MODEL_SIZE:-}" ] && [ "$head" = "${STRATA_MODEL_HEAD_SHA256:-}" ] || {
+    echo "tf-serve: $MODEL is not the pinned GGUF (size $size, first-64MiB sha256 $head)" >&2; exit 1; }
+fi
+sums="$STRATA_STAGE/SHA256SUMS"
+[ -r "$sums" ] || { echo "tf-serve: $sums not found" >&2; exit 1; }
+echo "$STRATA_STAGE_SUMS_SHA256  $sums" | sha256sum -c --quiet - || { echo "tf-serve: SHA256SUMS is not the pinned one" >&2; exit 1; }
+(cd "$STRATA_STAGE" && sha256sum -c --quiet SHA256SUMS) || { echo "tf-serve: staged Strata files differ from SHA256SUMS" >&2; exit 1; }
+# The DFlash2 draft pack (mounted read-only) must match its pinned sha256 (set STRATA_DF2_SHA256 empty to skip).
+if [ -n "${STRATA_DF2_SHA256:-}" ]; then
+  [ -r "$STRATA_DF2_PACK" ] || { echo "tf-serve: dflash2 pack not found or not readable: $STRATA_DF2_PACK" >&2; exit 1; }
+  echo "$STRATA_DF2_SHA256  $STRATA_DF2_PACK" | sha256sum -c --quiet - || { echo "tf-serve: dflash2 pack is not the pinned one" >&2; exit 1; }
+fi
+mkdir -p "$STRATA_RUN_DIR" "${TMPDIR:-/tmp}"
+python3 -I /opt/strata/stage_config.py /opt/strata/config.template.json "$STRATA_RUN_DIR/config.json" "$STRATA_STAGE" "$MODEL"
+# The engine's own output goes to $STRATA_RUN_DIR/engine.log (the server reads it back); echo it to stdout too, so
+# `kubectl logs` shows engine errors. The follower is a child of the server after exec and ends with the container.
+touch "$STRATA_RUN_DIR/engine.log" && tail -n 0 -F "$STRATA_RUN_DIR/engine.log" 2>/dev/null | sed -u 's/^/[engine] /' &
+cd /opt/strata/control
+exec python3 -s serve/server.py --engine strata --config "$STRATA_RUN_DIR/config.json" --host 0.0.0.0 --port "$STRATA_PORT" --offline "$@"
