@@ -56,6 +56,7 @@ test -x /opt/world-app/start.sh
 ! grep -rnE --include='*.py' 'hf_hub_download|snapshot_download|HF_ENDPOINT' /opt/world-app \
   || { echo "FAIL: the app downloads"; exit 1; }
 echo "hk decisions in the image, start.sh without fetch: ok"
+torch_gemm_floor   # fp32/bf16 matmul speed with TORCH_BLAS_PREFER_HIPBLASLT=0
 # no load path that takes a pickle as code (torch or numpy); SGLang's pickle.load(s) on its own IPC isn't a file load
 ! grep -rnE --include='*.py' 'weights_only *= *False|pickle\.load\(|pickle_module *=|allow_pickle *= *True' \
     /opt/abot-world /opt/world-app \
@@ -63,5 +64,4 @@ echo "hk decisions in the image, start.sh without fetch: ok"
 ! grep -rnE --include='*.py' 'weights_only *= *False|pickle_module *=|allow_pickle *= *True' /opt/sglang-src \
   || { echo "FAIL: a non-weights_only load in SGLang"; exit 1; }
 echo "every torch.load weights_only: ok"
-torch_gemm_floor   # fp32/bf16 matmul speed with TORCH_BLAS_PREFER_HIPBLASLT=0
 echo "SMOKE PASS"
