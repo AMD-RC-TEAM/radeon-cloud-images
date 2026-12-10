@@ -96,6 +96,24 @@ class MotionTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             s.apply("weather", "rain")
 
+    def test_keys_from_the_keypad(self):
+        """The page sends the keys it holds: at most one to move and one to look, never a key and its opposite."""
+        self.assertEqual(motion.read_keys(["W", "J"]), ("W", "J"))
+        self.assertEqual(motion.read_keys(["I"]), ("I",))
+        self.assertEqual(motion.read_keys([]), ())
+        for bad in (["X"], ["w"], ["W", "S"], ["J", "L"], ["W", "J", "I"], ["W", "W"], "W", [1], None):
+            with self.assertRaises(ValueError, msg=bad):
+                motion.read_keys(bad)
+
+    def test_steering_holds_the_pressed_keys(self):
+        s = motion.Steering()
+        s.apply("style", "变成水彩画风格")
+        self.assertEqual(s.hold(("A", "L")), ["A", "L"])
+        self.assertEqual(s.keys, ("A", "L"))
+        self.assertEqual(s.hold(()), [])
+        self.assertEqual(s.keys, ())
+        self.assertEqual(s.local(), "变成水彩画风格")
+
 
 class ModerationTest(unittest.TestCase):
     def test_check(self):
@@ -159,6 +177,16 @@ class HubTest(unittest.TestCase):
         self.assertEqual(h.file("u1", w.id, "0.mp4"), str(w.dir / "c0.mp4"))
         with self.assertRaises(sessions.NotFound):
             h.file("u1", w.id, "video.mp4")
+
+    def test_keys_steer_from_the_next_block(self):
+        h = hub(ahead=2)
+        w = started(h)
+        h.next_job(0), h.next_job(0)
+        decoded(h, w, 0, 12)
+        out = h.segment("u1", w.id, [{"kind": "keys", "keys": ("W", "J")}])
+        self.assertEqual(out["applied"], [{"motion": ["W", "J"], "at": 1.5}])
+        self.assertEqual(h.next_job(0)[2:4], (2, ("W", "J")))
+        self.assertEqual(w.steering.local(), "")
 
     def test_empty_decode_makes_no_segment(self):
         h = hub()
@@ -456,9 +484,41 @@ class PageTest(unittest.TestCase):
         them to play first."""
         js = _js()
         self.assertIn("w.queue.length", _fn(js, "room"))
-        submit = re.search(r'\$\("promptForm"\)\.addEventListener\("submit", \(e\) => \{(.*?)\n  \}\);', js, re.S)
-        self.assertIn("wake()", submit.group(1))
-        self.assertIn("t0: performance.now()", submit.group(1))
+        press = _fn(js, "press")
+        self.assertIn("wake()", press)
+        self.assertIn("t0: performance.now()", press)
+
+    def test_keypad_replaces_the_prompt_box(self):
+        """Iris only takes WASD and the view keys (Feng 12-10): the composer holds a keypad, the layout stays."""
+        html = (Path(__file__).resolve().parent / "app" / "static" / "index.html").read_text()
+        self.assertEqual(sorted(re.findall(r'data-key="(\w+)"', html)), sorted("WASDIKJL") + ["stop"])
+        self.assertNotIn("data-kind", html)
+        self.assertNotIn('id="prompt"', html)
+        self.assertIn('class="composer keypad"', html)
+        self.assertEqual(html.count('class="kind key'), 9)
+
+    def test_keyboard_drives_the_keypad(self):
+        js = _js()
+        keymap = re.search(r"const KEYMAP = \{(.*?)\};", js, re.S).group(1)
+        for key, to in (("w", "W"), ("a", "A"), ("s", "S"), ("d", "D"), ("ArrowUp", "I"), ("ArrowDown", "K"),
+                        ("ArrowLeft", "J"), ("ArrowRight", "L"), ('" "', "stop")):
+            self.assertRegex(keymap, r'(^|[ ,])%s: "%s"' % (re.escape(key), to))
+        down = re.search(r'document\.addEventListener\("keydown", \(e\) => \{(.*?)\n  \}\);', js, re.S).group(1)
+        self.assertIn('$("world").hidden', down)   # the opening's prompt box keeps its keys
+        self.assertIn("TEXTAREA", down)
+        self.assertIn("press(", down)
+
+    def test_a_press_holds_one_key_per_group_until_pressed_again(self):
+        """motion.Steering holds keys until the next ones: the page sends what it holds, one move and one look."""
+        js = _js()
+        press = _fn(js, "press")
+        self.assertIn('if (k === "stop") keys.move = keys.look = null;', press)
+        self.assertIn("else if (MOVE.includes(k)) keys.move = keys.move === k ? null : k;", press)
+        self.assertIn("else keys.look = keys.look === k ? null : k;", press)
+        self.assertIn("w.queue.splice(0).forEach(reject)", press)   # only the latest keys go out
+        self.assertIn('kind: "keys", keys: q.keys', _fn(js, "loop"))
+        self.assertIn('b.dataset.key === keys.move || b.dataset.key === keys.look', _fn(js, "showKeys"))
+        self.assertNotIn("Camera, read from the prompt", js)
 
     def test_first_frame_uploads_small(self):
         """The link to world carries about 150 KB/s: the first frame goes up at about 100 KB (reports/cr32/upload/sizes.md)."""
@@ -639,6 +699,19 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((r.status_code, r.json()), (400, {"error": "blocked"}))
         r = c.post(f"/api/worlds/{w.id}/segments", json={"prompts": [{"kind": "weather", "text": "rain"}]})
         self.assertEqual(r.status_code, 400)
+
+    def test_keys_are_checked(self):
+        h, c = self.client()
+        w = h.worlds[c.post("/api/worlds", json={"mode": "i2w", "image": self.picture()}).json()["id"]]
+        h.cfg.wait_seconds = 0
+        r = c.post(f"/api/worlds/{w.id}/segments", json={"prompts": [{"kind": "keys", "keys": ["S", "L"]}]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["applied"][0]["motion"], ["S", "L"])
+        self.assertEqual(w.steering.keys, ("S", "L"))
+        for bad in (["X"], ["W", "S"], ["W", "J", "I"], "W", None):
+            r = c.post(f"/api/worlds/{w.id}/segments", json={"prompts": [{"kind": "keys", "keys": bad}]})
+            self.assertEqual(r.status_code, 400, bad)
+        self.assertEqual(w.steering.keys, ("S", "L"))
 
     def test_page_reports_its_playback(self):
         """The page's own stalls reach world's log: the only way to see a real browser's playback over the link."""

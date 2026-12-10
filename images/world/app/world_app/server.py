@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from world_app import firstframe, moderation
+from world_app import firstframe, moderation, motion
 from world_app.motion import KINDS
 from world_app.sessions import Busy, NotFound
 
@@ -117,6 +117,12 @@ def build(hub, verifier, static=STATIC):
             return _err(400, "bad_request")
         clean = []
         for p in prompts:
+            if isinstance(p, dict) and p.get("kind") == "keys":
+                try:
+                    clean.append({"kind": "keys", "keys": motion.read_keys(p.get("keys"))})
+                except ValueError:
+                    return _err(400, "bad_request")
+                continue
             kind, text = (p or {}).get("kind"), ((p or {}).get("text") or "").strip()
             if kind not in KINDS or not text:
                 return _err(400, "bad_request")

@@ -21,7 +21,7 @@
 <!-- Opening: a picture as the first frame, an optional prompt, enter. -->
 <main id="start" class="start">
   <h1 data-i18n="Step into a world">Step into a world</h1>
-  <p class="lead" data-i18n="lead">Start from a picture. The world keeps unfolding; type a prompt at any time to change what happens next.</p>
+  <p class="lead" data-i18n="lead">Start from a picture. Inside, move with WASD and turn the view with the arrow keys.</p>
 
   <form id="startForm" class="dock surface">
     <label id="drop" class="drop">
@@ -39,7 +39,7 @@
   </form>
 </main>
 
-<!-- The world: stage on the left, the record and the prompt box on the right. -->
+<!-- The world: stage on the left, the record and the keypad on the right. -->
 <main id="world" class="world" hidden>
   <section class="stageCol">
     <div class="stage">
@@ -68,7 +68,7 @@
     <div class="progress"><i id="bar"></i></div>
     <div class="under">
       <span id="time" class="mono dim">0:00.0 / 1:00.0</span>
-      <span class="dim hint" data-i18n="hint">Type a prompt on the right to change the world; it takes effect from the next segment.</span>
+      <span class="dim hint" data-i18n="hint">Move with WASD, turn the view with the arrow keys, Space stops; from the next segment on.</span>
     </div>
     <div class="ctrls">
       <button id="pause" class="ghost" type="button"></button>
@@ -82,19 +82,28 @@
       <span id="modeLabel" class="dim"></span>
     </div>
     <ol id="log" class="log"></ol>
-    <form id="promptForm" class="composer">
-      <div class="kinds" role="radiogroup" aria-label="Prompt type">
-        <button type="button" class="kind on" data-kind="object" data-i18n="Add object">Add object</button>
-        <button type="button" class="kind" data-kind="action" data-i18n="Character action">Character action</button>
-        <button type="button" class="kind" data-kind="style" data-i18n="Change style">Change style</button>
-        <button type="button" class="kind" data-kind="scene" data-i18n="Change scene">Change scene</button>
-        <button type="button" class="kind" data-kind="camera" data-i18n="Camera / move">Camera / move</button>
+    <!-- Iris reads only these keys (world_app/motion.py); the keyboard presses them too. -->
+    <div class="composer keypad">
+      <div class="pad" role="group" aria-label="Move">
+        <span class="dim padHead" data-i18n="Move">Move</span>
+        <div class="keys">
+          <button type="button" class="kind key up" data-key="W"><b>W</b><span data-i18n="key.W">Forward</span></button>
+          <button type="button" class="kind key" data-key="A"><b>A</b><span data-i18n="key.A">Step left</span></button>
+          <button type="button" class="kind key" data-key="S"><b>S</b><span data-i18n="key.S">Back</span></button>
+          <button type="button" class="kind key" data-key="D"><b>D</b><span data-i18n="key.D">Step right</span></button>
+        </div>
       </div>
-      <div class="send">
-        <textarea id="prompt" rows="2" maxlength="300" aria-label="Prompt"></textarea>
-        <button id="apply" class="go" type="submit" data-i18n="Apply">Apply</button>
+      <div class="pad" role="group" aria-label="Camera">
+        <span class="dim padHead" data-i18n="Camera">Camera</span>
+        <div class="keys">
+          <button type="button" class="kind key up" data-key="I"><b>↑</b><span data-i18n="key.I">Look up</span></button>
+          <button type="button" class="kind key" data-key="J"><b>←</b><span data-i18n="key.J">Turn left</span></button>
+          <button type="button" class="kind key" data-key="K"><b>↓</b><span data-i18n="key.K">Look down</span></button>
+          <button type="button" class="kind key" data-key="L"><b>→</b><span data-i18n="key.L">Turn right</span></button>
+        </div>
       </div>
-    </form>
+      <button type="button" class="kind key stop" data-key="stop"><b data-i18n="key.stop">Stop</b><span class="mono">Space</span></button>
+    </div>
   </aside>
 </main>
 

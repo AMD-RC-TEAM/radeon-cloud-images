@@ -2,7 +2,8 @@
 
 Iris reads eight keys per block: W/A/S/D move, I/K tilt the view up and down, J/L turn it. The keys a prompt
 names stay held until another prompt names keys; a prompt that says stop releases them. Everything a prompt says
-besides motion goes into the 128-token local description, one line per kind, latest wins.
+besides motion goes into the 128-token local description, one line per kind, latest wins. The page's keypad sends
+the keys themselves (read_keys, Steering.hold); the text kinds stay for older pages.
 """
 import re
 
@@ -49,6 +50,16 @@ def read_motion(text):
     return tuple(found)
 
 
+def read_keys(keys):
+    """The keys the page's keypad holds, as a tuple; ValueError unless at most two keys, none twice, no opposites."""
+    if not isinstance(keys, list) or len(keys) > 2:
+        raise ValueError(keys)
+    for i, k in enumerate(keys):
+        if not isinstance(k, str) or k not in OPPOSITE or OPPOSITE[k] in keys or k in keys[:i]:
+            raise ValueError(keys)
+    return tuple(keys)
+
+
 def labels(keys, lang):
     return [LABELS[lang][k] for k in keys]
 
@@ -72,6 +83,11 @@ class Steering:
         if kind != "camera" or not motion:
             self.lines[kind] = text
         return labels(motion, lang_of(text))
+
+    def hold(self, keys):
+        """Takes the keypad's keys (read_keys) as they are; answers them. The local description stays."""
+        self.keys = keys
+        return list(keys)
 
     def local(self):
         text = "; ".join(self.lines[k] for k in KINDS if k in self.lines)

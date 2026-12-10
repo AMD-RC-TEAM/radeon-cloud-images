@@ -18,22 +18,28 @@
     "World": "世界",
     "Free trial": "免费体验",
     "Step into a world": "走进一个世界",
-    "lead": "从一张图开始。世界会一直往下展开，随时输入提示词，改变接下来发生的事。",
+    "lead": "从一张图开始。进入后用 WASD 移动、方向键转镜头。",
     "Upload the first frame": "上传首帧",
     "PNG, JPEG or WebP, landscape works best": "PNG、JPEG 或 WebP，横图效果最好",
     "cap": "每个世界最长 60 秒 · 体验期免费",
     "Enter world": "进入世界",
     "Download video": "下载视频",
     "New world": "新建世界",
-    "hint": "在右边输入提示词改变世界，几秒后生效。",
+    "hint": "用 WASD 移动、方向键转镜头，空格停下，从下一段起生效。",
     "End and save": "结束并保存",
     "World log": "世界记录",
-    "Add object": "添加物体",
-    "Character action": "角色动作",
-    "Change style": "改变风格",
-    "Change scene": "切换场景",
-    "Camera / move": "镜头 / 移动",
-    "Apply": "应用",
+    "Move": "移动",
+    "Camera": "镜头",
+    "Keys": "按键",
+    "key.W": "前进",
+    "key.A": "左移",
+    "key.S": "后退",
+    "key.D": "右移",
+    "key.I": "抬头",
+    "key.K": "低头",
+    "key.J": "左转",
+    "key.L": "右转",
+    "key.stop": "停",
     "Opening": "开场",
     "Generating": "生成中",
     "Paused": "已暂停",
@@ -48,7 +54,6 @@
     "Subject": "主体",
     "Environment": "环境",
     "View": "视角",
-    "Camera, read from the prompt": "镜头（从提示词解读）",
     "Entering the world": "正在进入世界…",
     "World saved": "世界已保存",
     "busy": "现在有人在用，稍后再试。",
@@ -59,18 +64,22 @@
     "bad_image": "这张图片读不了，换一张试试。",
     "save hint": "如果没有开始下载，在视频上右键另存为。",
     "ph.start": "说说这张图里的世界接下来怎么展开（可不填）",
-    "ph.object": "例如：前方小路上走出一头鹿",
-    "ph.action": "例如：角色停下来，抬头看天",
-    "ph.style": "例如：变成水彩画风格",
-    "ph.scene": "例如：穿过森林，来到湖边",
-    "ph.camera": "例如：慢慢往前走，再向左转",
     "Image to world ·": "图生世界 ·",
     "seconds saved": "秒，已存入本次会话，可下载",
   };
   const EN = {
-    "lead": "Start from a picture. The world keeps unfolding; type a prompt at any time to change what happens next.",
+    "lead": "Start from a picture. Inside, move with WASD and turn the view with the arrow keys.",
     "cap": "Up to 60 s per world · free during the trial",
-    "hint": "Type a prompt on the right to change the world; it takes effect in a few seconds.",
+    "hint": "Move with WASD, turn the view with the arrow keys, Space stops; from the next segment on.",
+    "key.W": "Forward",
+    "key.A": "Step left",
+    "key.S": "Back",
+    "key.D": "Step right",
+    "key.I": "Look up",
+    "key.K": "Look down",
+    "key.J": "Turn left",
+    "key.L": "Turn right",
+    "key.stop": "Stop",
     "busy": "Someone else is in a world right now, try again shortly.",
     "expired": "Your sign-in expired. Reload the page.",
     "failed": "Generation failed, try again.",
@@ -79,16 +88,13 @@
     "bad_image": "That picture can't be read, try another one.",
     "save hint": "If the download does not start, right-click the video and save it.",
     "ph.start": "How should the world in this picture unfold? (optional)",
-    "ph.object": "e.g. a deer steps onto the path ahead",
-    "ph.action": "e.g. the character stops and looks up",
-    "ph.style": "e.g. turn into a watercolour",
-    "ph.scene": "e.g. through the forest to a lake",
-    "ph.camera": "e.g. walk forward slowly, then turn left",
     "seconds saved": "s, kept for this session, ready to download",
   };
   const zh = /^zh/i.test(navigator.language || "");
   const t = (k) => (zh ? ZH[k] ?? k : EN[k] ?? k);
-  const KINDS = { object: "Add object", action: "Character action", style: "Change style", scene: "Change scene", camera: "Camera / move" };
+  // Iris reads W/A/S/D to move and I/K/J/L to look (world_app/motion.py); the keyboard's arrows are the look keys.
+  const MOVE = ["W", "A", "S", "D"];
+  const KEYMAP = { w: "W", a: "A", s: "S", d: "D", ArrowUp: "I", ArrowDown: "K", ArrowLeft: "J", ArrowRight: "L", " ": "stop" };
 
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -97,7 +103,9 @@
   document.documentElement.lang = zh ? "zh" : "en";
   document.querySelectorAll("[data-i18n]").forEach((n) => { n.textContent = t(n.dataset.i18n); });
 
-  let image = null, kind = "object";
+  let image = null;
+  // The keys held, one to move and one to look; a world starts walking forward (motion.DEFAULT_KEYS).
+  const keys = { move: "W", look: null };
   let w = null;          // the world: { id, max, clock, state, queue, done, marks, openedAt }
   let toastTimer = 0;
 
@@ -132,7 +140,7 @@
 
   // What the page saw since its last segments call, sent with the next one: world logs it. A stall is the time
   // from one clip's end to the next one's first frame; stalls counts those of 100 ms or more. open: Enter to the
-  // first frame (world's answer); first: that to the first clip playing; prompt: Apply to the first clip it changed.
+  // first frame (world's answer); first: that to the first clip playing; prompt: a key press to the first clip it changed.
   function newStats() {
     return { clips: 0, stalls: 0, stall_ms: 0, max_stall_ms: 0, fetch_ms: 0, post_ms: 0, open_ms: 0, first_ms: 0, prompt_ms: 0 };
   }
@@ -373,6 +381,7 @@
     $("entering").hidden = false;
     $("enteringText").textContent = t("Entering the world");
     w = null; setState("entering");
+    keys.move = "W"; keys.look = null; showKeys();
     const t0 = performance.now();
     try {
       const r = await call("api/worlds", { mode: "i2w", prompt, image });
@@ -418,7 +427,7 @@
     $("pause").disabled = s === "entering";
     $("end").disabled = s === "entering";
     document.querySelector(".ctrls").hidden = s === "ended";
-    $("apply").disabled = s === "ended" || s === "entering";
+    document.querySelectorAll(".key").forEach((b) => { b.disabled = s === "ended" || s === "entering"; });
   }
   function tick() {
     $("clock").textContent = fmt(w.clock);
@@ -436,7 +445,7 @@
       let r;
       try {
         r = await call(`api/worlds/${w.id}/segments`,
-          { prompts: sending.map((q) => ({ kind: q.kind, text: q.text })), stats: takeStats(), held: held() });
+          { prompts: sending.map((q) => ({ kind: "keys", keys: q.keys })), stats: takeStats(), held: held() });
       } catch (err) {
         if (w !== me) return;
         if (err.rejected) { sending.forEach(reject); toast(t(err.code)); continue; }
@@ -461,37 +470,41 @@
     q.li.classList.remove("queued");
     q.li.querySelector(".at").textContent = applied ? fmt(applied.at) : t("Not applied");
     if (applied) w.marks.push({ at: applied.at, t0: q.t0 });
-    if (applied && applied.motion && applied.motion.length) {
-      const p = el("div", "reading");
-      p.append(`${t("Camera, read from the prompt")}: `, el("b", null, applied.motion.join(" · ")));
-      q.li.append(p);
-    }
   }
   function reject(q) {
     q.li.classList.remove("queued"); q.li.classList.add("rejected");
     q.li.querySelector(".at").textContent = t("Not applied");
   }
 
-  $("promptForm").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const text = $("prompt").value.trim();
-    if (!text || !w || w.state === "ended" || w.state === "entering") return;
+  // A press holds its key from the next segment on, until another key of its group, the same key again or stop.
+  function press(k) {
+    if (!w || w.state === "ended" || w.state === "entering") return;
+    if (k === "stop") keys.move = keys.look = null;
+    else if (MOVE.includes(k)) keys.move = keys.move === k ? null : k;
+    else keys.look = keys.look === k ? null : k;
+    showKeys();
+    const now = [keys.move, keys.look].filter(Boolean);
     const li = el("li", "card queued");
     const head = el("div", "cardHead");
-    head.append(el("span", "tag", t(KINDS[kind])), el("span", "at", t("Next segment")));
-    li.append(head, el("div", null, text));
+    head.append(el("span", "tag", t("Keys")), el("span", "at", t("Next segment")));
+    li.append(head, el("div", null, (now.length ? now : ["stop"]).map((x) => t("key." + x)).join(" · ")));
     $("log").append(li); li.scrollIntoView({ block: "nearest" });
-    w.queue.push({ kind, text, li, t0: performance.now() });
-    $("prompt").value = "";
+    // Each press carries every key held, so one not sent yet is replaced rather than sent too.
+    w.queue.splice(0).forEach(reject);
+    w.queue.push({ keys: now, li, t0: performance.now() });
     wake();
-  });
-  function setKind(k) {
-    kind = k;
-    document.querySelectorAll(".kind").forEach((b) => b.classList.toggle("on", b.dataset.kind === k));
-    $("prompt").placeholder = t("ph." + k);
   }
-  document.querySelectorAll(".kind").forEach((b) => b.addEventListener("click", () => setKind(b.dataset.kind)));
-  $("prompt").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("promptForm").requestSubmit(); } });
+  function showKeys() {
+    document.querySelectorAll(".key").forEach((b) => b.classList.toggle("on", b.dataset.key === keys.move || b.dataset.key === keys.look));
+  }
+  document.querySelectorAll(".key").forEach((b) => b.addEventListener("click", () => press(b.dataset.key)));
+  document.addEventListener("keydown", (e) => {
+    if ($("world").hidden || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
+    const k = KEYMAP[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+    if (!k) return;
+    e.preventDefault(); press(k);
+  });
 
   $("pause").addEventListener("click", () => {
     if (!w) return;
@@ -547,5 +560,5 @@
     toast(t(err.busy ? "busy" : err.expired ? "expired" : err.rejected ? err.code : "failed"));
   }
 
-  validate(); setKind("object");
+  validate(); showKeys();
 })();

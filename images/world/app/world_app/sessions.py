@@ -157,7 +157,9 @@ class Hub:
             applied = []
             if w.state in ("starting", "running"):
                 for p in prompts:
-                    applied.append({"motion": w.steering.apply(p["kind"], p["text"]), "at": at})
+                    motion = (w.steering.hold(p["keys"]) if p["kind"] == "keys"
+                              else w.steering.apply(p["kind"], p["text"]))
+                    applied.append({"motion": motion, "at": at})
                 if prompts:
                     w.marks.append((w.submitted, self.clock()))
             self.cond.notify_all()
