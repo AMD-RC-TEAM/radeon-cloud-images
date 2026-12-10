@@ -19,7 +19,7 @@ STATIC = Path(__file__).resolve().parent.parent / "static"
 PAGES = {"": ("index.html", "text/html; charset=utf-8"), "index.html": ("index.html", "text/html; charset=utf-8"),
          "app.css": ("app.css", "text/css; charset=utf-8"), "app.js": ("app.js", "text/javascript; charset=utf-8")}
 MAX_PROMPTS = 5
-STATS = ("clips", "stall_ms", "max_stall_ms", "fetch_ms", "post_ms")
+STATS = ("clips", "stalls", "stall_ms", "max_stall_ms", "fetch_ms", "post_ms")
 
 
 def _page_stats(stats):
@@ -100,7 +100,8 @@ def build(hub, verifier, static=STATIC):
         cfg = hub.cfg
         return {"id": w.id, "enhanced": enhanced, "first_frame": firstframe.preview(png),
                 "fps": hub.fps, "lag_seconds": hub.lag_seconds,
-                "segment_seconds": cfg.frames_per_block / cfg.out_fps, "max_seconds": cfg.max_seconds}
+                "segment_seconds": cfg.frames_per_block / cfg.out_fps, "max_seconds": cfg.max_seconds,
+                "mse": cfg.page_mse}
 
     @app.post("/api/worlds/{wid}/segments")
     def segments(request: Request, wid: str, body: dict):
@@ -118,7 +119,7 @@ def build(hub, verifier, static=STATIC):
             clean.append({"kind": kind, "text": text})
         stats = _page_stats(body.get("stats"))
         if stats:
-            log.info("page clips %d stall %dms max %dms fetch %dms post %dms", *stats)
+            log.info("page clips %d stalls %d stall %dms max %dms fetch %dms post %dms", *stats)
         try:
             return hub.segment(request.state.user, wid, clean)
         except NotFound:

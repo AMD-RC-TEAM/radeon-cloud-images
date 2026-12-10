@@ -7,8 +7,9 @@
  *
  * The world advances one segment per POST: the proxy forwards plain HTTP only (no WebSocket or SSE), and each
  * POST counts against the app's per-minute limit; world holds a POST until a segment is ready and answers every
- * ready one. A segment is a short H.264 clip, fetched with GET (which the proxy does not count) into a blob as soon
- * as it is known, and played back to back on two alternating <video> elements.
+ * ready one. A segment is a short H.264 clip, fetched with GET (which the proxy does not count) as soon as it is
+ * known, and played back to back: appended to one <video> through MediaSource when world turns it on
+ * (WORLD_PAGE_MSE), else on two alternating <video> elements.
  */
 (() => {
   "use strict";
@@ -118,32 +119,55 @@
     return r.json();
   }
 
-  // ---- the player: clips back to back on two <video> elements ----
+  // ---- the player: clips back to back, on one <video> through MediaSource or on two alternating ones ----
   // Downloaded before they are due, so the link's round trip never sits between two clips (12-10 on creative: a
   // 0.75 s clip every 1.4 s). Playback starts, and restarts after running dry, with BUFFER clips downloaded.
   const BUFFER = 2;
+  const CODEC = 'video/mp4; codecs="avc1.640028"';
   const players = [$("v0"), $("v1")];
-  const player = { clips: [], cur: 0, playing: false, waiters: [], endedAt: 0, stats: newStats() };
+  const player = { clips: [], cur: 0, playing: false, waiters: [], endedAt: 0, fetching: 0, mse: null, stats: newStats() };
 
-  // What the page saw since its last segments call, sent with the next one: world logs it.
-  function newStats() { return { clips: 0, stall_ms: 0, max_stall_ms: 0, fetch_ms: 0, post_ms: 0 }; }
+  // What the page saw since its last segments call, sent with the next one: world logs it. A stall is the time
+  // from one clip's end to the next one's first frame; stalls counts those of 100 ms or more.
+  function newStats() { return { clips: 0, stalls: 0, stall_ms: 0, max_stall_ms: 0, fetch_ms: 0, post_ms: 0 }; }
   function takeStats() { const s = player.stats; player.stats = newStats(); return s; }
-
-  function enqueue(clip) {
-    const t0 = performance.now();
-    player.clips.push(clip);
-    fetch(clip.url).then((r) => (r.ok ? r.blob() : Promise.reject(new Error("clip"))))
-      .then((b) => { clip.blob = URL.createObjectURL(b); }, () => { clip.blob = clip.url; })
-      .then(() => {
-        player.stats.fetch_ms = Math.max(player.stats.fetch_ms, performance.now() - t0);
-        if (player.clips.includes(clip)) kick();
-        else if (clip.blob.startsWith("blob:")) URL.revokeObjectURL(clip.blob);
-      });
+  function stall() {
+    if (!player.endedAt) return;
+    const ms = performance.now() - player.endedAt;
+    player.endedAt = 0;
+    player.stats.stall_ms += ms;
+    player.stats.max_stall_ms = Math.max(player.stats.max_stall_ms, ms);
+    if (ms >= 100) player.stats.stalls++;
   }
+  const wake = () => player.waiters.splice(0).forEach((f) => f());
+
+  function enqueue(clip) { player.clips.push(clip); pump(); }
+  // In order, at most three at a time: the next clips first, without starving the link.
+  function pump() {
+    for (const c of player.clips) {
+      if (player.fetching >= 3) return;
+      if (c.fetching) continue;
+      c.fetching = true; player.fetching++;
+      const t0 = performance.now(), mse = !!player.mse;
+      fetch(c.url).then((r) => (r.ok ? (mse ? r.arrayBuffer() : r.blob()) : Promise.reject(new Error("clip"))))
+        .then((b) => { if (mse) c.data = b; else c.blob = URL.createObjectURL(b); },
+          () => { if (mse) c.lost = true; else c.blob = c.url; })
+        .then(() => {
+          player.fetching--;
+          player.stats.fetch_ms = Math.max(player.stats.fetch_ms, performance.now() - t0);
+          pump();
+          if (player.clips.includes(c)) { c.ready = !c.lost; kick(); }
+          else if (c.blob && c.blob.startsWith("blob:")) URL.revokeObjectURL(c.blob);
+        });
+    }
+  }
+  function readyClips() { let n = 0; while (n < player.clips.length && player.clips[n].ready) n++; return n; }
+  // Under one clip waiting the page slows down a little, over three it catches up.
+  function pace(v, n) { v.defaultPlaybackRate = v.playbackRate = n < 1 ? 0.9 : n > 3 ? 1.05 : 1; }
   function kick() {
+    if (player.mse) return mseKick();
     if (player.playing) return preload();
-    let n = 0;
-    while (n < player.clips.length && player.clips[n].blob) n++;
+    const n = readyClips();
     if (n && (n >= BUFFER || (w && w.done))) playNext();
   }
   function setSrc(v, src) {
@@ -160,24 +184,16 @@
   }
   function playNext() {
     const c = player.clips[0];
-    if (!c || !c.blob) { player.playing = false; player.waiters.splice(0).forEach((f) => f()); return; }
+    if (!c || !c.blob) { player.playing = false; wake(); return; }
     player.clips.shift();
-    player.waiters.splice(0).forEach((f) => f());
+    wake();
     const v = players[player.cur ^ 1], old = players[player.cur];
     setSrc(v, c.blob);
+    pace(v, readyClips());
     player.playing = true;
     let first = true;
     v.onplaying = () => {
-      if (first) {
-        first = false;
-        player.stats.clips++;
-        if (player.endedAt) {
-          const stall = performance.now() - player.endedAt;
-          player.stats.stall_ms += stall;
-          player.stats.max_stall_ms = Math.max(player.stats.max_stall_ms, stall);
-          player.endedAt = 0;
-        }
-      }
+      if (first) { first = false; player.stats.clips++; stall(); }
       v.hidden = false; old.hidden = true; $("frame").hidden = true; preload();
     };
     v.onended = v.onerror = () => { player.endedAt = performance.now(); playNext(); };
@@ -186,18 +202,102 @@
     if (!w || w.state !== "paused") v.play().catch(() => {});
     preload();
   }
+
+  // MediaSource: fragmented MP4 clips (world's media.py) appended in sequence mode join into one timeline, so no
+  // video element is ever switched. shown holds the appended clips not yet played through, the current one first.
+  function openMse() {
+    const v = players[0], ms = new MediaSource(), m = { ms, sb: null, shown: [], appending: null, removing: false };
+    setSrc(v, URL.createObjectURL(ms));
+    // A late event from an earlier world's MediaSource must not touch this one.
+    ms.addEventListener("sourceopen", () => {
+      if (player.mse !== m) return;
+      const sb = m.sb = ms.addSourceBuffer(CODEC);
+      sb.mode = "sequence";
+      sb.onupdateend = () => {
+        if (player.mse !== m) return;
+        if (m.appending) { m.appending.t1 = end(sb); m.shown.push(m.appending); m.appending = null; }
+        m.removing = false;
+        kick();
+      };
+      kick();
+    }, { once: true });
+    v.onplaying = () => { stall(); v.hidden = false; $("frame").hidden = true; };
+    v.onwaiting = () => {
+      // Ran dry: hold until BUFFER clips are in again.
+      if (!player.playing) return;
+      player.playing = false; player.endedAt = performance.now(); v.pause();
+    };
+    v.ontimeupdate = () => {
+      const s = m.shown;
+      while (s.length > 1 && v.currentTime >= s[0].t1) { s.shift(); wake(); }
+      if (s[0] && w && w.clock !== s[0].c.end) { w.clock = s[0].c.end; tick(); player.stats.clips++; }
+      pace(v, ahead(m) - 1 + readyClips());
+    };
+    v.onended = () => { player.playing = false; m.shown = []; wake(); };
+    v.onerror = () => mseFailed(m);
+    return m;
+  }
+  // The world plays on without a picture rather than leave finish() waiting for clips that cannot play.
+  function mseFailed(m) {
+    if (player.mse !== m) return;
+    player.clips = []; m.shown = []; player.playing = false; wake();
+  }
+  // Appended clips not played through yet, the current one included. A video that ran dry stops on a clip's last
+  // frame, one frame (a twelfth of the clip) before its end.
+  function ahead(m) {
+    const t = players[0].currentTime + 0.01;
+    return m.shown.filter((x) => x.t1 - (x.t1 - x.t0) / 12 > t).length;
+  }
+  function end(sb) { return sb.buffered.length ? sb.buffered.end(sb.buffered.length - 1) : 0; }
+  function mseFeed() {
+    const m = player.mse, v = players[0], sb = m.sb;
+    // updating is false a moment before updateend runs: m.appending and m.removing cover that moment.
+    if (!sb || sb.updating || m.appending || m.removing) return;
+    try {
+      if (player.clips[0] && player.clips[0].lost) { while (player.clips[0] && player.clips[0].lost) player.clips.shift(); wake(); }
+      // What played more than 30 s ago leaves the buffer, cut every 10 s rather than before every append.
+      if (sb.buffered.length && sb.buffered.start(0) < v.currentTime - 40) {
+        m.removing = true; return sb.remove(0, v.currentTime - 30);
+      }
+      const c = player.clips[0];
+      if (c && c.data) {
+        player.clips.shift(); wake();
+        m.appending = { t0: end(sb), c };
+        sb.appendBuffer(c.data); c.data = null;
+      } else if (!c && w && w.done && m.ms.readyState === "open") m.ms.endOfStream();
+    } catch (e) {
+      mseFailed(m);
+    }
+  }
+  function mseKick() {
+    const m = player.mse, v = players[0];
+    mseFeed();
+    if (player.mse !== m) return;
+    const n = ahead(m), last = w && w.done && !player.clips.length && !m.appending;
+    pace(v, n - 1 + readyClips());
+    if (player.playing) return;
+    // Ran dry on the world's last clip: nothing more will play.
+    if (!n && last) { m.shown = []; wake(); return; }
+    if (!n || (n < BUFFER && !last)) return;
+    player.playing = true;
+    if (!w || w.state !== "paused") v.play().catch(() => {});
+  }
+
   // Up to four clips wait behind the one playing, more than BUFFER: while it fills, the page still asks for segments.
+  function waiting() { return player.clips.length + (player.mse ? Math.max(0, ahead(player.mse) - 1) : 0); }
   function room() {
-    if (player.clips.length < 4) return Promise.resolve();
+    if (waiting() < 4) return Promise.resolve();
     return new Promise((r) => player.waiters.push(r));
   }
   function stopPlayer() {
     player.clips.forEach((c) => { if (c.blob && c.blob.startsWith("blob:")) URL.revokeObjectURL(c.blob); });
-    player.clips = []; player.playing = false; player.endedAt = 0; player.waiters.splice(0).forEach((f) => f());
+    player.clips = []; player.playing = false; player.endedAt = 0; player.mse = null; player.cur = 0; wake();
     players.forEach((v) => {
       v.pause(); v.onended = v.onplaying = v.onerror = null;
+      v.onwaiting = v.ontimeupdate = null;
       if ((v.dataset.src || "").startsWith("blob:")) URL.revokeObjectURL(v.dataset.src);
       v.removeAttribute("src"); v.dataset.src = ""; v.load(); v.hidden = true;
+      v.defaultPlaybackRate = v.playbackRate = 1;
     });
   }
 
@@ -237,6 +337,7 @@
     try {
       const r = await call("api/worlds", { mode: "i2w", prompt, image });
       w = { id: r.id, max: r.max_seconds, clock: 0, queue: [], state: "entering", done: false };
+      player.mse = r.mse && window.MediaSource && MediaSource.isTypeSupported(CODEC) ? openMse() : null;
       showFps(r.fps);
       $("lag").textContent = `${t("Lag about")} ${Math.round(r.lag_seconds)} ${t("s")}`;
       $("frame").src = r.first_frame;
@@ -309,7 +410,9 @@
     }
   }
   async function drained() {
-    while (player.playing || player.clips.length) await new Promise((r) => player.waiters.push(r));
+    while (player.playing || player.clips.length || (player.mse && player.mse.shown.length)) {
+      await new Promise((r) => player.waiters.push(r));
+    }
   }
 
   function settle(q, applied) {

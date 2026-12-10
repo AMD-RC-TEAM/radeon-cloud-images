@@ -254,6 +254,28 @@ class HubTest(unittest.TestCase):
         started(h)
         self.assertEqual([(h.next_job(0) or ("wait",))[0] for _ in range(4)], ["step", "step", "step", "wait"])
 
+    def test_page_mse_only_when_world_page_mse_says_so(self):
+        self.assertFalse(sessions.from_env({}).page_mse)
+        self.assertFalse(sessions.from_env({"WORLD_PAGE_MSE": "0"}).page_mse)
+        self.assertTrue(sessions.from_env({"WORLD_PAGE_MSE": "1"}).page_mse)
+
+
+class MediaTest(unittest.TestCase):
+    def test_clips_are_fragmented_for_media_source_and_the_world_is_not(self):
+        """MediaSource takes fragmented MP4 only; a plain <video> plays it too. The saved world.mp4 stays faststart."""
+        src = (Path(__file__).resolve().parent / "app" / "world_app" / "media.py").read_text()
+        clip = re.search(r"CLIP_FFMPEG = (\[.*?\])", src, re.S).group(1)
+        self.assertIn('"+frag_keyframe+empty_moov+default_base_moof"', clip)
+        # the page asks MediaSource for avc1.640028: High profile, level 4.0
+        self.assertIn('"-profile:v", "high", "-level:v", "4.0"', clip)
+        self.assertIn('"+faststart"', re.search(r"^FFMPEG = (\[.*?\])", src, re.S | re.M).group(1))
+        self.assertRegex(_fn_py(src, "clip"), r"self\._open\(path, self\.clip_fps, CLIP_FFMPEG\)")
+        self.assertNotIn("CLIP_FFMPEG", _fn_py(src, "append"))
+
+
+def _fn_py(src, name):
+    return re.search(r"    def %s\(.*?(?=\n    def |\Z)" % name, src, re.S).group(0)
+
 
 def _js():
     return (Path(__file__).resolve().parent / "app" / "static" / "app.js").read_text()
@@ -267,9 +289,65 @@ class PageTest(unittest.TestCase):
     def test_clips_download_as_soon_as_they_are_known(self):
         """A clip fetched into a blob when its segment answers, not when the clip before it starts playing: the
         link's round trip is off the playback path (12-10, creative: a 0.75 s clip every 1.4 s)."""
-        enqueue = _fn(_js(), "enqueue")
-        self.assertIn("fetch(clip.url)", enqueue)
-        self.assertIn("URL.createObjectURL", enqueue)
+        js = _js()
+        self.assertIn("pump()", _fn(js, "enqueue"))
+        pump = _fn(js, "pump")
+        self.assertIn("fetch(c.url)", pump)
+        self.assertIn("URL.createObjectURL", pump)
+        self.assertIn("arrayBuffer()", pump)   # MediaSource appends the bytes
+
+    def test_at_most_three_clips_download_at_once(self):
+        pump = _fn(_js(), "pump")
+        self.assertIn("if (player.fetching >= 3) return;", pump)
+        self.assertIn("player.fetching--", pump)
+
+    def test_playback_rate_follows_the_buffer(self):
+        """Under one clip waiting the page slows to 0.9, over three it speeds up to 1.05, else it plays at 1."""
+        js = _js()
+        pace = _fn(js, "pace")
+        self.assertRegex(pace, r"n < 1 \? 0\.9 : n > 3 \? 1\.05 : 1")
+        self.assertIn("v.defaultPlaybackRate = v.playbackRate", pace)
+        self.assertIn("pace(", _fn(js, "playNext"))
+        self.assertIn("pace(", _fn(js, "mseKick"))
+
+    def test_mse_plays_every_clip_on_one_video(self):
+        """With world's WORLD_PAGE_MSE and a MediaSource for H.264, clips go into one SourceBuffer in sequence mode:
+        no switch between two videos. Without either, the two videos play as before."""
+        js = _js()
+        self.assertIn("const CODEC = 'video/mp4; codecs=\"avc1.640028\"';", js)
+        self.assertRegex(js, r"r\.mse && window\.MediaSource && MediaSource\.isTypeSupported\(CODEC\)")
+        opened = _fn(js, "openMse")
+        self.assertIn('sb.mode = "sequence"', opened)
+        self.assertIn("if (player.mse) return mseKick();", _fn(js, "kick"))
+        feed = _fn(js, "mseFeed")
+        self.assertIn("appendBuffer(c.data)", feed)
+        self.assertIn("sb.remove(0, v.currentTime - 30)", feed)   # what played 30 s ago leaves the buffer
+        self.assertIn("m.appending || m.removing", feed)         # updating clears before updateend runs
+        self.assertIn("endOfStream()", feed)
+
+    def test_mse_counts_stalls_and_refills_before_playing_again(self):
+        js = _js()
+        opened = _fn(js, "openMse")
+        self.assertIn("v.onwaiting", opened)
+        self.assertIn("BUFFER", _fn(js, "mseKick"))
+        self.assertIn("stall(", opened)
+        self.assertIn("stall(", _fn(js, "playNext"))
+        self.assertIn("player.stats.stalls++", _fn(js, "stall"))
+
+    def test_mse_always_lets_the_world_finish(self):
+        """drained() must resolve: a dry stop on the last clip, a failed append and a lost clip all end the wait."""
+        js = _js()
+        kick = _fn(js, "mseKick")
+        self.assertIn("if (!n && last) { m.shown = []; wake(); return; }", kick)
+        feed = _fn(js, "mseFeed")
+        self.assertIn("mseFailed(m)", feed)
+        self.assertIn(".lost", feed)
+        self.assertIn("player.mse !== m", _fn(js, "openMse"))
+
+    def test_stop_releases_the_media_source(self):
+        stop = _fn(_js(), "stopPlayer")
+        self.assertIn("player.mse = null", stop)
+        self.assertIn("v.onwaiting = v.ontimeupdate = null", stop)
 
     def test_playback_waits_for_a_buffer(self):
         """Playback starts, and restarts after running dry, only with BUFFER clips downloaded, or what is left at
@@ -297,8 +375,9 @@ class PageTest(unittest.TestCase):
     def test_room_lets_four_clips_wait(self):
         """More clips may wait than playback needs to start (BUFFER): a page waiting for its buffer still asks for
         segments. With two (= BUFFER) a dry page stopped asking and world idled: 6 FPS on rc, 12-10."""
-        body = _fn(_js(), "room")
-        self.assertIn("player.clips.length < 4", body)
+        js = _js()
+        self.assertIn("waiting() < 4", _fn(js, "room"))
+        self.assertIn("player.clips.length + ", _fn(js, "waiting"))
 
     def test_videos_without_a_src_yet(self):
         """dataset.src is undefined until a video gets its first clip: reading it as a string threw on Enter."""
@@ -448,11 +527,14 @@ class ServerTest(unittest.TestCase):
         w = h.worlds[r.json()["id"]]
         h.next_job(0), h.next_job(0)
         decoded(h, w, 0, 12)
-        stats = {"clips": 3, "stall_ms": 420.7, "max_stall_ms": 300, "fetch_ms": 650, "post_ms": 700, "x": "no"}
+        self.assertFalse(r.json()["mse"])
+        h.cfg.wait_seconds = 0                         # the calls below find no new clip: answer at once
+        stats = {"clips": 3, "stalls": 1, "stall_ms": 420.7, "max_stall_ms": 300, "fetch_ms": 650, "post_ms": 700,
+                 "x": "no"}
         with self.assertLogs("world", "INFO") as logs:
             r = c.post(f"/api/worlds/{w.id}/segments", json={"prompts": [], "stats": stats})
         self.assertEqual(r.status_code, 200)
-        self.assertIn("page clips 3 stall 421ms max 300ms fetch 650ms post 700ms", "\n".join(logs.output))
+        self.assertIn("page clips 3 stalls 1 stall 421ms max 300ms fetch 650ms post 700ms", "\n".join(logs.output))
         self.assertNotIn(w.id, "\n".join(logs.output))
         for bad in ("lots", {"clips": "3"}, {"clips": -1}, {"stall_ms": 1e12}):
             with self.assertLogs("world", "INFO") as logs:

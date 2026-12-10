@@ -36,6 +36,7 @@ class Config:
     wait_seconds: float = 60.0
     fps: float = 7.5             # what the page shows until a world has measured it
     lag_seconds: float = 6.0
+    page_mse: bool = False       # the page plays clips through MediaSource on one <video>
     root: str = "/tmp/worlds"
 
     @property
@@ -47,7 +48,8 @@ def from_env(env):
     return Config(max_seconds=float(env.get("WORLD_MAX_SECONDS", Config.max_seconds)),
                   ahead=int(env.get("WORLD_AHEAD", Config.ahead)),
                   idle_seconds=float(env.get("WORLD_IDLE_SECONDS", Config.idle_seconds)),
-                  session_seconds=float(env.get("WORLD_SESSION_SECONDS", Config.session_seconds)))
+                  session_seconds=float(env.get("WORLD_SESSION_SECONDS", Config.session_seconds)),
+                  page_mse=env.get("WORLD_PAGE_MSE", "0") == "1")
 
 
 @dataclass
