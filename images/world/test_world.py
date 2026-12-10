@@ -264,6 +264,68 @@ class PageTest(unittest.TestCase):
         self.assertNotIn("headers", body)
 
 
+B124 = {"WORLD_DENOISING_STEPS": "1000,667,333", "WORLD_VAE_TYPE": "taew2_2", "WM7_SKIP_CTX": "1",
+        "WM7_NOSYNC": "1", "WM7_A2A_OVERLAP": "1", "WM7_QKV": "1", "WM7_ADAPTER_CACHE": "1"}
+
+
+class TuningTest(unittest.TestCase):
+    """wm7's B124 settings: each one off unless its environment variable is set, so a rollback is an env change."""
+
+    def test_everything_off_by_default(self):
+        from world_app import tuning
+        self.assertEqual(tuning.overrides({}), {})
+        self.assertEqual(tuning.config({}), tuning.CONFIG)
+        self.assertEqual(tuning.hooks({}, 4), [])
+        env = {"RANK": "0", "WORLD_SIZE": "4", "HK_CACHE_DIR": "/cache/hk/rank0"}
+        tuning.decode_env(env)
+        self.assertEqual(env, {"RANK": "0", "WORLD_SIZE": "4", "HK_CACHE_DIR": "/cache/hk/rank0"})
+
+    def test_b124_iris_config(self):
+        from world_app import tuning
+        self.assertEqual(tuning.overrides(B124), {"denoising_step_list": [1000, 667, 333], "vae_type": "taew2_2"})
+
+    def test_overlay_keeps_the_stock_config(self):
+        try:
+            from omegaconf import OmegaConf
+        except ImportError as e:
+            raise unittest.SkipTest(f"needs omegaconf: {e}")
+        from world_app import tuning
+        d = Path(tempfile.mkdtemp())
+        (d / "base.yaml").write_text("vae_type: fantasydecoder\nseed: 42\ndenoising_step_list: [1000, 750, 500, 250]\n")
+        cfg = OmegaConf.load(tuning.config(B124, base=str(d / "base.yaml"), out_dir=str(d)))
+        self.assertEqual((cfg.vae_type, cfg.seed, list(cfg.denoising_step_list)), ("taew2_2", 42, [1000, 667, 333]))
+
+    def test_rank_hooks(self):
+        from world_app import tuning
+        self.assertEqual(tuning.hooks(B124, 4), ["ulysses_x", "variants", "nosync", "adapter_cache"])
+        self.assertEqual(tuning.hooks(B124, 1), ["variants", "nosync", "adapter_cache"])
+        self.assertEqual(tuning.hooks({"WM7_A2A_OVERLAP": "1"}, 4), ["ulysses_x"])
+
+    def test_decode_child_drops_the_rank_environment(self):
+        """hk's linear takes WORLD_SIZE > 1 for pinned-only: the decoder's own GEMM shapes were never timed (wm7 A1)."""
+        from world_app import tuning
+        d = Path(tempfile.mkdtemp()) / "hk-dec"
+        env = {"RANK": "0", "WORLD_SIZE": "4", "LOCAL_RANK": "0", "MASTER_PORT": "29511", "PATH": "/usr/bin",
+               "HK_CACHE_DIR": "/cache/hk/rank0", "WM7_DECODE_SCRUB": "1", "WM7_DECODE_HKDIR": str(d)}
+        tuning.decode_env(env)
+        self.assertFalse({"RANK", "WORLD_SIZE", "LOCAL_RANK", "MASTER_PORT"} & set(env))
+        self.assertEqual((env["HK_CACHE_DIR"], env["PATH"]), (str(d), "/usr/bin"))
+        self.assertTrue(d.is_dir())
+
+    def test_image_applies_nosync_patch_and_start_pins_the_fused_shape_only_when_asked(self):
+        here = Path(__file__).resolve().parent
+        df = (here / "Dockerfile").read_text()
+        for line in ("-i /tmp/world/nosync.patch",
+                     "/usr/bin/grep -q _WM7_NOSYNC /opt/abot-world/abot_world/iris/wan/modules/attention.py"):
+            self.assertTrue(line in df, f"Dockerfile has no {line!r}")
+        sh = (here / "app" / "start.sh").read_text()
+        m = re.search(r'if \[\[ \$\{WM7_QKV:-0\} == 1 .*?\nfi\n', sh, re.S)
+        self.assertIsNotNone(m, "start.sh doesn't gate the fused q/k/v pin on WM7_QKV")
+        self.assertIn("-m wm7.pin", m.group(0))
+        self.assertLess(sh.index("-m wm7.pin"), sh.index("for r in $(seq"))
+        self.assertEqual(sh.count("-m wm7.pin"), 1)
+
+
 class ServerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

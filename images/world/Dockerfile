@@ -4,7 +4,7 @@
 # nothing here or at start downloads anything.
 #
 # The build runs no app code and nothing from its inputs: it checks two Harbor build inputs (sha256 and member list)
-# and unpacks them, unpacks one pinned wheel without pip, copies the app and applies two patches, all with the base's
+# and unpacks them, unpacks one pinned wheel without pip, copies the app and applies three patches, all with the base's
 # own tools. README.md says what the inputs are, where they come from and how to remake them.
 #
 # Built by pr-check/release as rc/world, with code-owner review (radeon-cloud-images#101).
@@ -68,17 +68,21 @@ RUN echo "${ANTLR4_WHEEL_SHA256}  /tmp/world/antlr4_python3_runtime-4.9.3-py3-no
  && /usr/bin/rm -rf /opt/venv/lib/python3.12/site-packages/antlr4_python3_runtime-4.9.3.data \
  && echo zipfile > /opt/venv/lib/python3.12/site-packages/antlr4_python3_runtime-4.9.3.dist-info/INSTALLER
 
-# 4. The app (cr13's world_app and page, wm2's hk_route, wm6's ulysses and pin) and wm4's kwin.patch against the
-#    image's causal_model.py; the patch does nothing unless ABOT_KWIN_CACHE=1. The checkpoint link is where Iris's
-#    relative config paths look; the pod mounts the store's version there.
+# 4. The app (cr13's world_app and page, wm2's hk_route, wm6's ulysses and pin, wm7's hooks) and wm4's kwin.patch
+#    against the image's causal_model.py; the patch does nothing unless ABOT_KWIN_CACHE=1. The checkpoint link is where
+#    Iris's relative config paths look; the pod mounts the store's version there.
 #    t5-weights-only.patch makes the T5 encoder load like the other three checkpoint pickles, with weights_only=True
 #    (its data.pkl only names OrderedDict, BFloat16Storage and _rebuild_tensor_v2; README.md).
-COPY kwin.patch t5-weights-only.patch /tmp/world/
+#    wm7's nosync.patch (attention.py, causal_model.py) does nothing unless WM7_NOSYNC=1 (app/world_app/tuning.py).
+COPY kwin.patch t5-weights-only.patch nosync.patch /tmp/world/
 COPY app/ /opt/world-app/
 RUN /usr/bin/patch /opt/abot-world/abot_world/iris/wan/modules/causal_model.py /tmp/world/kwin.patch \
  && /usr/bin/grep -q _KWIN_CACHE_ENABLED /opt/abot-world/abot_world/iris/wan/modules/causal_model.py \
  && /usr/bin/patch /opt/abot-world/abot_world/iris/utils/wan_wrapper.py /tmp/world/t5-weights-only.patch \
  && ! /usr/bin/grep -q weights_only=False /opt/abot-world/abot_world/iris/utils/wan_wrapper.py \
+ && /usr/bin/patch -p1 -d /opt/abot-world -i /tmp/world/nosync.patch \
+ && /usr/bin/grep -q _WM7_NOSYNC /opt/abot-world/abot_world/iris/wan/modules/attention.py \
+ && /usr/bin/grep -q _WM7_NOSYNC /opt/abot-world/abot_world/iris/wan/modules/causal_model.py \
  && /usr/bin/mkdir -p /opt/abot-world/checkpoints \
  && /usr/bin/ln -s /models/ABot-World-0-5-5B-Iris /opt/abot-world/checkpoints/ABot-World-0-5-5B-Iris \
  && /usr/bin/chmod 0755 /opt/world-app/start.sh \

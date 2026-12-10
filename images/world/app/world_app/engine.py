@@ -12,21 +12,21 @@ import tempfile
 import torch
 import torch.distributed as dist
 
-CONFIG = "configs/iris/model_inference.yaml"
-
 
 class Engine:
     def __init__(self, rank, world):
-        from world_app import routes
+        from world_app import routes, tuning
         from abot_world.iris.utils import inference_loader
 
         self.rank, self.world = rank, world
+        self.config = tuning.config(os.environ)
         routes.install()
+        tuning.install_rank(os.environ, world)
         if world > 1:
             from wm6 import ulysses
             ulysses.install(rank, world)
         with torch.inference_mode():
-            pipeline, config, device = inference_loader.load_streaming_model(CONFIG)
+            pipeline, config, device = inference_loader.load_streaming_model(self.config)
         if world > 1:
             ulysses.shard_model(pipeline.generator.model)
         self.pipeline, self.device = pipeline, device

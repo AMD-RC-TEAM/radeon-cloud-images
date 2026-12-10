@@ -4,8 +4,8 @@
 #  1. GPU visible to torch, the ROCm of the base matches the runtime's torch (HIP version as in wm4's image), GEMM speed.
 #  2. The app's imports, antlr4 from the pinned wheel (unpacked by the build, not from the runtime input), the checkpoint link, torch.load's
 #     weights_only default, and no explicit non-weights_only load in ABot-World, the app or SGLang.
-#  3. hk's pinned decisions in the image, and nothing that downloads: HF_HUB_OFFLINE, no fetch in start.sh, no
-#     download or HF_ENDPOINT in the app.
+#  3. hk's pinned decisions in the image (start.sh times only wm7's fused q/k/v shape, and only with WM7_QKV=1), and
+#     nothing that downloads: HF_HUB_OFFLINE, no fetch in start.sh, no download or HF_ENDPOINT in the app.
 set -euo pipefail
 . "$(dirname "$0")/smoke_lib.sh"
 grep -m1 -E 'gfx1[12][0-9]{2}' <<<"$(rocminfo)"
@@ -30,7 +30,10 @@ dist = md.distribution("antlr4-python3-runtime")
 assert dist.version == "4.9.3" and str(dist.locate_file("")).startswith("/opt/venv/"), dist.locate_file("")
 assert dist.read_text("RECORD") and (dist.read_text("INSTALLER") or "").strip() == "zipfile", "FAIL: antlr4 not from the wheel"
 assert os.readlink("/opt/abot-world/checkpoints/ABot-World-0-5-5B-Iris") == "/models/ABot-World-0-5-5B-Iris"
-print("imports, antlr4 wheel, checkpoint link: ok")
+import world_app.tuning, wm7.adapter_cache, wm7.nosync, wm7.ulysses_x, wm7.variants  # noqa: F401,E401
+src = open("/opt/abot-world/abot_world/iris/wan/modules/attention.py").read()
+assert "_WM7_NOSYNC" in src, "FAIL: nosync.patch not applied"
+print("imports, wm7 hooks, antlr4 wheel, checkpoint link: ok")
 # ABot-World loads Wan2.2_VAE.pth with torch.load's default (vae2_2.py); the default has to stay weights_only
 import io, pickle
 assert not os.environ.get("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"), "FAIL: TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD is set"

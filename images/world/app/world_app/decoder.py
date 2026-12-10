@@ -8,6 +8,7 @@ so the next block decodes meanwhile. After a final flush the child resets the de
 next world.
 """
 import logging
+import os
 import queue
 import threading
 import time
@@ -22,9 +23,11 @@ log = logging.getLogger("world")
 
 def _worker(config_path, device, out_fps, clip_fps, inq, outq):
     try:
+        from world_app import routes, tuning
+        tuning.decode_env(os.environ)
         torch.cuda.set_device(device)
-        from world_app import routes
-        routes.install(decode_only=True)
+        # One process after the scrub: hk times the decoder's shapes, with the ranks' floor as wm7's child had.
+        routes.install(decode_only=not tuning.on(os.environ, "WM7_DECODE_SCRUB"))
         from abot_world.iris.config import load_iris_config
         from abot_world.iris.pipeline.causal_inference import CausalInferencePipeline
         from abot_world.iris.utils.wan_wrapper import create_vae_from_config

@@ -3,7 +3,7 @@
   torchrun --nproc-per-node 4 -m world_app.main          (run from /opt/abot-world: Iris's paths are relative)
 
 Environment: WORLD_DECODE_DEVICE (default cuda:<N>), WORLD_MAX_SECONDS, WORLD_AHEAD, WORLD_IDLE_SECONDS,
-WORLD_SESSION_SECONDS, WORLD_CLIP_FPS, CF_APP_KEY, PORT.
+WORLD_SESSION_SECONDS, WORLD_CLIP_FPS, CF_APP_KEY, PORT; wm7's settings in world_app.tuning.
 A failure on the GPUs ends the process; the Deployment restarts it.
 """
 import logging
@@ -72,7 +72,7 @@ def main():
     if os.environ.get("HK_CACHE_DIR") and world > 1:
         os.environ["HK_CACHE_DIR"] = f"{os.environ['HK_CACHE_DIR']}/rank{rank}"
 
-    from world_app.engine import CONFIG, Engine, Ranks, follow
+    from world_app.engine import Engine, Ranks, follow
     ranks = Ranks()
     engine = Engine(rank, world)
     if rank:
@@ -88,7 +88,7 @@ def main():
     clip_fps = float(os.environ.get("WORLD_CLIP_FPS", cfg.fps))
     sessions.clean_root(cfg.root)
     hub = sessions.Hub(cfg)
-    decoder = Decoder(CONFIG, os.environ.get("WORLD_DECODE_DEVICE", f"cuda:{world}"), cfg.out_fps, clip_fps,
+    decoder = Decoder(engine.config, os.environ.get("WORLD_DECODE_DEVICE", f"cuda:{world}"), cfg.out_fps, clip_fps,
                       hub.on_frames, lambda tb: _fatal("decoder: " + tb))
     threading.Thread(target=_schedule, args=(hub, ranks, engine, decoder), daemon=True, name="scheduler").start()
 
