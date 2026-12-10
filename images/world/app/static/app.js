@@ -6,8 +6,9 @@
  * location, because the address carries the ticket.
  *
  * The world advances one segment per POST: the proxy forwards plain HTTP only (no WebSocket or SSE), and each
- * POST counts against the app's per-minute limit. A segment is a short H.264 clip, fetched with GET (which the
- * proxy does not count) and played back to back on two alternating <video> elements.
+ * POST counts against the app's per-minute limit; world holds a POST until a segment is ready and answers every
+ * ready one. A segment is a short H.264 clip, fetched with GET (which the proxy does not count) into a blob as soon
+ * as it is known, and played back to back on two alternating <video> elements.
  */
 (() => {
   "use strict";
@@ -91,7 +92,6 @@
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const fmt = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   document.documentElement.lang = zh ? "zh" : "en";
   document.querySelectorAll("[data-i18n]").forEach((n) => { n.textContent = t(n.dataset.i18n); });
@@ -119,43 +119,86 @@
   }
 
   // ---- the player: clips back to back on two <video> elements ----
+  // Downloaded before they are due, so the link's round trip never sits between two clips (12-10 on creative: a
+  // 0.75 s clip every 1.4 s). Playback starts, and restarts after running dry, with BUFFER clips downloaded.
+  const BUFFER = 2;
   const players = [$("v0"), $("v1")];
-  const player = { clips: [], cur: 0, playing: false, waiters: [] };
+  const player = { clips: [], cur: 0, playing: false, waiters: [], endedAt: 0, stats: newStats() };
+
+  // What the page saw since its last segments call, sent with the next one: world logs it.
+  function newStats() { return { clips: 0, stall_ms: 0, max_stall_ms: 0, fetch_ms: 0, post_ms: 0 }; }
+  function takeStats() { const s = player.stats; player.stats = newStats(); return s; }
 
   function enqueue(clip) {
+    const t0 = performance.now();
     player.clips.push(clip);
-    if (!player.playing) playNext(); else preload();
+    fetch(clip.url).then((r) => (r.ok ? r.blob() : Promise.reject(new Error("clip"))))
+      .then((b) => { clip.blob = URL.createObjectURL(b); }, () => { clip.blob = clip.url; })
+      .then(() => {
+        player.stats.fetch_ms = Math.max(player.stats.fetch_ms, performance.now() - t0);
+        if (player.clips.includes(clip)) kick();
+        else if (clip.blob.startsWith("blob:")) URL.revokeObjectURL(clip.blob);
+      });
+  }
+  function kick() {
+    if (player.playing) return preload();
+    let n = 0;
+    while (n < player.clips.length && player.clips[n].blob) n++;
+    if (n && (n >= BUFFER || (w && w.done))) playNext();
+  }
+  function setSrc(v, src) {
+    const was = v.dataset.src || "";
+    if (was === src) return;
+    if (was.startsWith("blob:")) URL.revokeObjectURL(was);
+    v.dataset.src = src; v.src = src; v.load();
   }
   function preload() {
     const next = players[player.cur ^ 1], c = player.clips[0];
     // Until the playing clip shows its first frame, the other video is still on screen.
     if (!next.hidden) return;
-    if (c && next.dataset.src !== c.url) { next.dataset.src = c.url; next.src = c.url; next.load(); }
+    if (c && c.blob) setSrc(next, c.blob);
   }
   function playNext() {
-    const c = player.clips.shift();
+    const c = player.clips[0];
+    if (!c || !c.blob) { player.playing = false; player.waiters.splice(0).forEach((f) => f()); return; }
+    player.clips.shift();
     player.waiters.splice(0).forEach((f) => f());
-    if (!c) { player.playing = false; return; }
     const v = players[player.cur ^ 1], old = players[player.cur];
-    if (v.dataset.src !== c.url) { v.dataset.src = c.url; v.src = c.url; }
+    setSrc(v, c.blob);
     player.playing = true;
-    v.onplaying = () => { v.hidden = false; old.hidden = true; $("frame").hidden = true; preload(); };
-    v.onended = playNext;
-    v.onerror = playNext;
+    let first = true;
+    v.onplaying = () => {
+      if (first) {
+        first = false;
+        player.stats.clips++;
+        if (player.endedAt) {
+          const stall = performance.now() - player.endedAt;
+          player.stats.stall_ms += stall;
+          player.stats.max_stall_ms = Math.max(player.stats.max_stall_ms, stall);
+          player.endedAt = 0;
+        }
+      }
+      v.hidden = false; old.hidden = true; $("frame").hidden = true; preload();
+    };
+    v.onended = v.onerror = () => { player.endedAt = performance.now(); playNext(); };
     player.cur ^= 1;
     if (w) { w.clock = c.end; tick(); }
     if (!w || w.state !== "paused") v.play().catch(() => {});
     preload();
   }
-  // Two clips may wait behind the one playing, so the next segment is asked for while a clip downloads:
-  // over the link each takes about a second, and a 12-frame clip plays for 1.6 s.
+  // Up to four clips wait behind the one playing, more than BUFFER: while it fills, the page still asks for segments.
   function room() {
-    if (player.clips.length < 2) return Promise.resolve();
+    if (player.clips.length < 4) return Promise.resolve();
     return new Promise((r) => player.waiters.push(r));
   }
   function stopPlayer() {
-    player.clips = []; player.playing = false; player.waiters.splice(0).forEach((f) => f());
-    players.forEach((v) => { v.pause(); v.onended = v.onplaying = v.onerror = null; v.removeAttribute("src"); v.dataset.src = ""; v.load(); v.hidden = true; });
+    player.clips.forEach((c) => { if (c.blob && c.blob.startsWith("blob:")) URL.revokeObjectURL(c.blob); });
+    player.clips = []; player.playing = false; player.endedAt = 0; player.waiters.splice(0).forEach((f) => f());
+    players.forEach((v) => {
+      v.pause(); v.onended = v.onplaying = v.onerror = null;
+      if ((v.dataset.src || "").startsWith("blob:")) URL.revokeObjectURL(v.dataset.src);
+      v.removeAttribute("src"); v.dataset.src = ""; v.load(); v.hidden = true;
+    });
   }
 
   // ---- opening ----
@@ -246,25 +289,27 @@
       await room();
       if (w !== me || w.state !== "running") return;
       const sending = w.queue.splice(0);
+      const t0 = performance.now();
       let r;
       try {
-        r = await call(`api/worlds/${w.id}/segments`, { prompts: sending.map((q) => ({ kind: q.kind, text: q.text })) });
+        r = await call(`api/worlds/${w.id}/segments`,
+          { prompts: sending.map((q) => ({ kind: q.kind, text: q.text })), stats: takeStats() });
       } catch (err) {
         if (w !== me) return;
         if (err.rejected) { sending.forEach(reject); toast(t(err.code)); continue; }
         w.queue.unshift(...sending);
         return fail(err);
       }
+      player.stats.post_ms = performance.now() - t0;
       if (w !== me || r.world !== w.id) return;
       sending.forEach((q, i) => settle(q, r.applied[i]));
       showFps(r.fps);
-      if (r.clip) enqueue({ url: r.clip, start: r.start, end: r.end });
-      if (r.done) { w.done = true; await drained(); return finish(); }
-      if (!r.clip) await sleep(1000);
+      for (const c of r.clips) enqueue({ url: c.clip, start: c.start, end: c.end });
+      if (r.done) { w.done = true; kick(); await drained(); return finish(); }
     }
   }
   async function drained() {
-    while (player.playing) await new Promise((r) => player.waiters.push(r));
+    while (player.playing || player.clips.length) await new Promise((r) => player.waiters.push(r));
   }
 
   function settle(q, applied) {
@@ -303,12 +348,12 @@
 
   $("pause").addEventListener("click", () => {
     if (!w) return;
-    if (w.state === "running") { setState("paused"); players[player.cur].pause(); }
+    if (w.state === "running") { setState("paused"); players[player.cur].pause(); player.endedAt = 0; }
     else if (w.state === "paused") {
       setState("running");
       const v = players[player.cur];
       if (player.playing && v.paused) v.play().catch(() => {});
-      loop();
+      kick(); loop();
     }
   });
   $("end").addEventListener("click", finish);

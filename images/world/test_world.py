@@ -138,8 +138,7 @@ class HubTest(unittest.TestCase):
         decoded(h, w, 0, 12)
         self.assertIsNone(h.next_job(0))                  # one in flight, one unfetched
         out = h.segment("u1", w.id, [{"kind": "camera", "text": "向左转"}])
-        self.assertEqual(out["clip"], f"api/worlds/{w.id}/clips/0.mp4")
-        self.assertEqual((out["start"], out["end"]), (0.0, 0.75))
+        self.assertEqual(out["clips"], [{"clip": f"api/worlds/{w.id}/clips/0.mp4", "start": 0.0, "end": 0.75}])
         self.assertEqual(out["applied"], [{"motion": ["左转"], "at": 1.5}])
         j2 = h.next_job(0)
         self.assertEqual((j2[2], j2[3]), (2, ("J",)))
@@ -174,10 +173,9 @@ class HubTest(unittest.TestCase):
         self.assertEqual(result, {"seconds": 17 / 16, "video": f"api/worlds/{w.id}/video.mp4"})
         self.assertFalse(h.busy())
         self.assertEqual(h.file("u1", w.id, "video.mp4"), str(w.dir / "world.mp4"))
-        out = h.segment("u1", w.id, [])
-        self.assertEqual((out["clip"], out["done"]), (f"api/worlds/{w.id}/clips/0.mp4", False))
         out = h.segment("u1", w.id, [{"kind": "object", "text": "too late"}])
-        self.assertEqual((out["clip"], out["done"], out["applied"]), (f"api/worlds/{w.id}/clips/1.mp4", True, []))
+        self.assertEqual([c["clip"] for c in out["clips"]], [f"api/worlds/{w.id}/clips/{i}.mp4" for i in (0, 1)])
+        self.assertEqual((out["done"], out["applied"]), (True, []))
 
     def test_max_blocks_end_by_themselves(self):
         h = hub(max_seconds=1.5, ahead=8)
@@ -211,9 +209,8 @@ class HubTest(unittest.TestCase):
         decoded(h, w, -1, 5)
         self.assertFalse(h.busy())
         out = h.segment("u1", w.id, [])
-        self.assertEqual((out["clip"], out["done"]), (f"api/worlds/{w.id}/clips/0.mp4", False))
-        out = h.segment("u1", w.id, [])
-        self.assertEqual((out["clip"], out["done"]), (f"api/worlds/{w.id}/clips/1.mp4", True))
+        self.assertEqual(([c["clip"] for c in out["clips"]], out["done"]),
+                         ([f"api/worlds/{w.id}/clips/{i}.mp4" for i in (0, 1)], True))
         self.assertEqual(h.end("u1", w.id)["video"], f"api/worlds/{w.id}/video.mp4")
 
     def test_session_and_idle_seconds_from_env(self):
@@ -221,6 +218,27 @@ class HubTest(unittest.TestCase):
         self.assertEqual((cfg.session_seconds, cfg.idle_seconds), (60.0, 90.0))
         cfg = sessions.from_env({"WORLD_SESSION_SECONDS": "45", "WORLD_IDLE_SECONDS": "30"})
         self.assertEqual((cfg.session_seconds, cfg.idle_seconds), (45.0, 30.0))
+
+    def test_segments_answer_every_ready_clip_and_wait_for_one(self):
+        """Clips ready while the page's last call crossed the link come back in one answer, not one call each."""
+        h = hub(ahead=3)
+        w = started(h)
+        for b in range(3):
+            h.next_job(0)
+        decoded(h, w, 0, 12)
+        decoded(h, w, 1, 12)
+        out = h.segment("u1", w.id, [])
+        self.assertEqual(out["clips"], [{"clip": f"api/worlds/{w.id}/clips/0.mp4", "start": 0.0, "end": 0.75},
+                                        {"clip": f"api/worlds/{w.id}/clips/1.mp4", "start": 0.75, "end": 1.5}])
+        self.assertEqual(w.fetched, 2)
+        result = {}
+        t = threading.Thread(target=lambda: result.update(h.segment("u1", w.id, [])))
+        t.start()                                         # nothing ready: held until a clip is
+        time.sleep(0.05)
+        self.assertEqual(result, {})
+        decoded(h, w, 2, 12)
+        t.join(2)
+        self.assertEqual([c["clip"] for c in result["clips"]], [f"api/worlds/{w.id}/clips/2.mp4"])
 
     def test_drop_frees(self):
         h = hub()
@@ -237,12 +255,54 @@ class HubTest(unittest.TestCase):
         self.assertEqual([(h.next_job(0) or ("wait",))[0] for _ in range(4)], ["step", "step", "step", "wait"])
 
 
+def _js():
+    return (Path(__file__).resolve().parent / "app" / "static" / "app.js").read_text()
+
+
+def _fn(js, name):
+    return re.search(r"function %s\((.*?)\n  \}" % name, js, re.S).group(1)
+
+
 class PageTest(unittest.TestCase):
-    def test_room_lets_two_clips_wait(self):
-        """The next segment is asked for while the waiting clip downloads: each takes about a second over the link."""
-        js = (Path(__file__).resolve().parent / "app" / "static" / "app.js").read_text()
-        body = re.search(r"function room\(\) \{(.*?)\n  \}", js, re.S).group(1)
-        self.assertIn("player.clips.length < 2", body)
+    def test_clips_download_as_soon_as_they_are_known(self):
+        """A clip fetched into a blob when its segment answers, not when the clip before it starts playing: the
+        link's round trip is off the playback path (12-10, creative: a 0.75 s clip every 1.4 s)."""
+        enqueue = _fn(_js(), "enqueue")
+        self.assertIn("fetch(clip.url)", enqueue)
+        self.assertIn("URL.createObjectURL", enqueue)
+
+    def test_playback_waits_for_a_buffer(self):
+        """Playback starts, and restarts after running dry, only with BUFFER clips downloaded, or what is left at
+        the end."""
+        js = _js()
+        self.assertRegex(js, r"const BUFFER = 2;")
+        kick = _fn(js, "kick")
+        self.assertIn("BUFFER", kick)
+        self.assertIn("w.done", kick)
+        self.assertIn("!c || !c.blob", _fn(js, "playNext"))
+
+    def test_loop_takes_every_clip_and_never_sleeps(self):
+        """The segments call is held by world until a clip is ready (sessions.Hub.segment): no sleep between."""
+        loop = _fn(_js(), "loop")
+        self.assertIn("for (const c of r.clips) enqueue(", loop)
+        self.assertNotIn("sleep(", loop)
+        self.assertIn("stats: takeStats()", loop)
+
+    def test_played_blobs_are_released(self):
+        js = _js()
+        self.assertIn("URL.revokeObjectURL", _fn(js, "setSrc"))
+        self.assertIn("setSrc(", _fn(js, "preload"))
+        self.assertIn("setSrc(", _fn(js, "playNext"))
+
+    def test_room_lets_four_clips_wait(self):
+        """More clips may wait than playback needs to start (BUFFER): a page waiting for its buffer still asks for
+        segments. With two (= BUFFER) a dry page stopped asking and world idled: 6 FPS on rc, 12-10."""
+        body = _fn(_js(), "room")
+        self.assertIn("player.clips.length < 4", body)
+
+    def test_videos_without_a_src_yet(self):
+        """dataset.src is undefined until a video gets its first clip: reading it as a string threw on Enter."""
+        self.assertNotRegex(_js(), r"dataset\.src\.startsWith")
 
     def test_preload_leaves_the_showing_video_alone(self):
         """Loading the next clip into the video still on screen blanks it to the black stage until the new one plays."""
@@ -374,12 +434,31 @@ class ServerTest(unittest.TestCase):
         h.next_job(0), h.next_job(0)
         decoded(h, w, 0, 12)
         r = c.post(f"/api/worlds/{w.id}/segments", json={"prompts": [{"kind": "object", "text": "一头鹿"}]})
-        self.assertEqual(r.json()["clip"], f"api/worlds/{w.id}/clips/0.mp4")
+        self.assertEqual([x["clip"] for x in r.json()["clips"]], [f"api/worlds/{w.id}/clips/0.mp4"])
         self.assertEqual(c.get(f"/api/worlds/{w.id}/clips/0.mp4").content, b"clip0")
         r = c.post(f"/api/worlds/{w.id}/segments", json={"prompts": [{"kind": "object", "text": "porn"}]})
         self.assertEqual((r.status_code, r.json()), (400, {"error": "blocked"}))
         r = c.post(f"/api/worlds/{w.id}/segments", json={"prompts": [{"kind": "weather", "text": "rain"}]})
         self.assertEqual(r.status_code, 400)
+
+    def test_page_reports_its_playback(self):
+        """The page's own stalls reach world's log: the only way to see a real browser's playback over the link."""
+        h, c = self.client()
+        r = c.post("/api/worlds", json={"mode": "i2w", "image": self.picture()})
+        w = h.worlds[r.json()["id"]]
+        h.next_job(0), h.next_job(0)
+        decoded(h, w, 0, 12)
+        stats = {"clips": 3, "stall_ms": 420.7, "max_stall_ms": 300, "fetch_ms": 650, "post_ms": 700, "x": "no"}
+        with self.assertLogs("world", "INFO") as logs:
+            r = c.post(f"/api/worlds/{w.id}/segments", json={"prompts": [], "stats": stats})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("page clips 3 stall 421ms max 300ms fetch 650ms post 700ms", "\n".join(logs.output))
+        self.assertNotIn(w.id, "\n".join(logs.output))
+        for bad in ("lots", {"clips": "3"}, {"clips": -1}, {"stall_ms": 1e12}):
+            with self.assertLogs("world", "INFO") as logs:
+                r = c.post(f"/api/worlds/{w.id}/segments", json={"prompts": [], "stats": bad})
+            self.assertEqual(r.status_code, 200)
+            self.assertFalse(any(" page clips" in x for x in logs.output), bad)
 
     def test_bad_inputs(self):
         h, c = self.client()

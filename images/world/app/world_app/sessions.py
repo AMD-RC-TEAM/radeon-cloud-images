@@ -136,7 +136,8 @@ class Hub:
             return w
 
     def segment(self, owner, wid, prompts):
-        """Applies prompts to the blocks not yet generated, then waits for the page's next segment."""
+        """Applies prompts to the blocks not yet generated, then waits for a segment the page has not had; answers
+        every such segment at once."""
         with self.cond:
             w = self.get(owner, wid)
             at = w.submitted * self.cfg.frames_per_block / self.cfg.out_fps
@@ -154,14 +155,14 @@ class Hub:
             w.last_seen = self.clock()
             if w.error is not None:
                 raise RuntimeError(w.error)
-            out = {"world": w.id, "applied": applied, "done": False, "fps": round(self.fps, 2)}
-            if w.fetched < len(w.segments):
-                s = w.segments[w.fetched]
-                w.fetched += 1
-                out.update(start=s.start, end=s.end, clip=f"api/worlds/{w.id}/clips/{s.index}.mp4")
+            ready = w.segments[w.fetched:]
+            if ready:
+                w.fetched = len(w.segments)
                 self.cond.notify_all()
-            out["done"] = self._drained(w)
-            return out
+            clips = [{"clip": f"api/worlds/{w.id}/clips/{s.index}.mp4", "start": s.start, "end": s.end}
+                     for s in ready]
+            return {"world": w.id, "applied": applied, "clips": clips, "done": self._drained(w),
+                    "fps": round(self.fps, 2)}
 
     def end(self, owner, wid):
         with self.cond:

@@ -19,6 +19,20 @@ STATIC = Path(__file__).resolve().parent.parent / "static"
 PAGES = {"": ("index.html", "text/html; charset=utf-8"), "index.html": ("index.html", "text/html; charset=utf-8"),
          "app.css": ("app.css", "text/css; charset=utf-8"), "app.js": ("app.js", "text/javascript; charset=utf-8")}
 MAX_PROMPTS = 5
+STATS = ("clips", "stall_ms", "max_stall_ms", "fetch_ms", "post_ms")
+
+
+def _page_stats(stats):
+    """The page's playback since its last call, as whole numbers, or None for anything else."""
+    if not isinstance(stats, dict):
+        return None
+    out = []
+    for k in STATS:
+        v = stats.get(k)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 600_000:
+            return None
+        out.append(round(v))
+    return out
 
 
 def _err(status, code, **headers):
@@ -102,6 +116,9 @@ def build(hub, verifier, static=STATIC):
             if reason:
                 return _err(400, reason)
             clean.append({"kind": kind, "text": text})
+        stats = _page_stats(body.get("stats"))
+        if stats:
+            log.info("page clips %d stall %dms max %dms fetch %dms post %dms", *stats)
         try:
             return hub.segment(request.state.user, wid, clean)
         except NotFound:
