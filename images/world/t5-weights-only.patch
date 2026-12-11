@@ -1,0 +1,11 @@
+--- /opt/abot-world/abot_world/iris/utils/wan_wrapper.py
++++ /opt/abot-world/abot_world/iris/utils/wan_wrapper.py
+@@ -64,7 +64,7 @@
+             device=torch.device('cpu')
+         ).eval().requires_grad_(False)
+         state_dict = torch.load(encoder_pth_path,
+-                                map_location='cpu', weights_only=False)
++                                map_location='cpu', weights_only=True)
+         self.text_encoder.load_state_dict(state_dict)
+         del state_dict
+ 
