@@ -1,10 +1,9 @@
 FROM docker.io/vllm/vllm-openai-rocm:v0.26.0@sha256:5709fafe47123becb2f5e61c32d0b97beff1a629bb40bb753c15464f69a97a18
 
 # OpenSSH for Radeon Cloud access and debugging.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends openssh-server \
-    && rm -f /etc/ssh/ssh_host_* \
-    && rm -rf /var/lib/apt/lists/*
+ARG APT_MIRROR=mirrors.aliyun.com
+COPY add_openssh.sh /tmp/add_openssh.sh
+RUN sh /tmp/add_openssh.sh && rm -f /tmp/add_openssh.sh
 
 # Pin Jupyter for notebook launch while preserving the base Python packages.
 ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/

@@ -3,4 +3,4 @@ rc_repo: rc/ai-academy
 catalog_row: "AI Academy"
 smoke: ai-academy
 upstream:
-  tag_regex: '^v[0-9]+\.[0-9]+\.[0-9]+$'
+  tag_regex: '^v0\.26\.0$'

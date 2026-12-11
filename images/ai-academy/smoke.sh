@@ -29,6 +29,7 @@ import ipywidgets
 import torch
 import transformers
 import triton
+import vllm
 
 # Include packages installed from direct URLs, which pip freeze reports as URLs.
 def versions(output):
