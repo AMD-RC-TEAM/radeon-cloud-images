@@ -56,11 +56,12 @@ RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL:-$PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=12
 #    on wx-k8s-prod-s-037 under /nvme0/data/qwen4-20261205/qwen4-35b-a3b. gguf.txt names the GGUF they were made from
 #    (sha256, size, name): the Agents supervisor serves the model only from a copy whose name and size match it.
 #    The checks: SHA256SUMS, df2-q8_0.pack and gguf.txt are the pinned ones, every file matches SHA256SUMS, and nothing
-#    else is in the folder.
+#    else is in the folder. Built on wx-k8s-prod-s-037 on 12-11 from those files (pins checked there), pushed as
+#    rc-artifacts/strata-model-files-qwen4:16a96389c; gguf.txt names sha256 346e6363... of the 59402710432-byte GGUF.
 ARG STRATA_FILES_SUMS_SHA256=1bf4e7c020fa30c45e0edc5aec277b2e1cf57d838d09dcd460d4b048fbbcc246
 ARG STRATA_FILES_DF2_SHA256=1893319cd75f00ca72338a63bba42c810de7d9a02e38481a47026856fd835284
-ARG STRATA_FILES_GGUF_SHA256=PENDING
-COPY --from=rc-artifacts/strata-model-files-qwen4@sha256:PENDING /artifact/ /opt/strata/models/qwen4-35b-a3b/
+ARG STRATA_FILES_GGUF_SHA256=72d71362c4d4e2e4e8b6ff94e749031fdf032905f2c2eadbdf167f60258309f0
+COPY --from=rc-artifacts/strata-model-files-qwen4@sha256:090dac1e1772bddc25c2e471a01e4888fb38b018fe5b86c397246aebf43c9d72 /artifact/ /opt/strata/models/qwen4-35b-a3b/
 RUN cd /opt/strata/models/qwen4-35b-a3b && printf '%s\n' \
       "${STRATA_FILES_SUMS_SHA256}  SHA256SUMS" "${STRATA_FILES_DF2_SHA256}  df2-q8_0.pack" \
       "${STRATA_FILES_GGUF_SHA256}  gguf.txt" | sha256sum -c - && \
@@ -73,7 +74,7 @@ RUN cd /opt/strata/models/qwen4-35b-a3b && printf '%s\n' \
 # 3. The harnesses and the supervisor (add_agents.sh). Versions as Radeon-Cloud-Agents deploy/direct/render.py VERSIONS.
 #    The supervisor artifact is built in Radeon-Cloud-Agents (deploy/artifact/build.py: src/radeon_agents, web/ and the
 #    Python lock of one commit, as one tar with a fixed sha256) and pushed to Harbor as rc-artifacts/agents-supervisor.
-#    Current: agents-supervisor:0.1.0-656926e (Radeon-Cloud-Agents commit 656926e). To update, rebuild the artifact from the
+#    Current: agents-supervisor:0.1.0-2a9e995 (Radeon-Cloud-Agents commit 2a9e995). To update, rebuild the artifact from the
 #    new commit, push it the same way, and change the digest and SUPERVISOR_SHA256 together.
 ARG CLAUDE_VERSION=2.1.336
 ARG CODEX_VERSION=0.174.0
@@ -83,8 +84,8 @@ ARG NODE_VERSION=24.11.1
 ARG NODE_SHA256=60e3b0a8500819514aca603487c254298cd776de0698d3cd08f11dba5b8289a8
 ARG NODE_MIRROR=https://npmmirror.com/mirrors/node
 ARG NPM_REGISTRY=https://registry.npmmirror.com
-ARG SUPERVISOR_SHA256=fca97b0d1b9f8e4004693259183e8e92d85c159a855be8fedc0c41eb75ef0a08
-COPY --from=rc-artifacts/agents-supervisor@sha256:7f379cc217d0bfd01f1c55ffa7160190175266391096d421afb4cf4420f8b41d /artifact/supervisor.tar /tmp/rc/supervisor.tar
+ARG SUPERVISOR_SHA256=655ce0fc6695c4305dd9edd6c4831e18be952ff71b3d3da2a04cb68c26551e72
+COPY --from=rc-artifacts/agents-supervisor@sha256:e1a7949e7109e97c9c89103f6b5b915927eb7a699ff789130023473b75d38c4a /artifact/supervisor.tar /tmp/rc/supervisor.tar
 COPY add_agents.sh fetch.py npm-agents.package.json npm-agents.package-lock.json npm-dsh.package.json npm-dsh.package-lock.json /tmp/rc/
 RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL:-$PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_agents.sh && rm -rf /tmp/rc
 #    strata is unchanged by the Agents layer: the same libraries, the same files as add_strata.sh recorded.
