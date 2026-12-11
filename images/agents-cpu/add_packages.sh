@@ -1,7 +1,8 @@
 #!/bin/sh
 # add_packages.sh <package>...: apt-install Ubuntu packages from the distribution archive only, as add_openssh.sh does.
-# The base image also lists repo.radeon.com (ROCm and amdgpu, pinned at priority 600); this script never reads those
+# A ROCm base image also lists repo.radeon.com (ROCm and amdgpu, pinned at priority 600); this script never reads those
 # lists, so an install here cannot pull or upgrade a ROCm package (strata runs on exactly the base's ROCm 7.2.1).
+# The same file in images/agents-cpu and images/agents-qwen38-flash-next (tools/check_agents_shared.py).
 # APT_MIRROR (build arg): an Ubuntu mirror reachable from the build cluster.
 # --no-remove: an install that would remove a package fails instead (12-02: OpenMPI's dependencies removed rocm-dev).
 set -eu
