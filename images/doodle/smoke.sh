@@ -1,8 +1,9 @@
 #!/bin/bash
 # Smoke for doodle on one W7900D, run the way Creative Factory runs it: as the image's non-root user, /app/start.sh.
 #  1. GPU visible to torch; the image does not run as root.
-#  2. start.sh downloads the pinned models into MODELS_DIR, warms up, and /health answers 200.
-#  3. /api/generate on a drawn circle returns a non-blank 768x768 image; /api/gpu is gone (404).
+#  2. start.sh downloads the pinned models (about 26 GB) into MODELS_DIR, warms up both, and /health answers 200.
+#  3. /api/options lists SDXL-Lightning and FLUX.2 klein; /api/generate on a drawn circle returns a non-blank 768x768
+#     image from each; a body over the limit gets 413 before it is read; /api/gpu is gone (404).
 #  4. A second start finds the marker and skips the download.
 set -euo pipefail
 . "$(dirname "$0")/smoke_lib.sh"
@@ -10,7 +11,7 @@ grep -m1 -E 'gfx1[12][0-9]{2}' <<<"$(rocminfo)"
 python3 -c 'import torch; print("torch", torch.__version__); assert torch.cuda.is_available()'
 [ "$(id -u)" != 0 ] || { echo "FAIL: the image runs as root"; exit 1; }
 
-# The CI node's HF cache (/hf-cache) keeps the 10 GB between smokes when this user may write there; otherwise /tmp.
+# The CI node's HF cache (/hf-cache) keeps the 26 GB between smokes when this user may write there; otherwise /tmp.
 if [ -n "${DOODLE_SMOKE_MODELS:-}" ]; then export MODELS_DIR=$DOODLE_SMOKE_MODELS
 elif mkdir -p /hf-cache/doodle/models 2>/dev/null && [ -w /hf-cache/doodle/models ]; then export MODELS_DIR=/hf-cache/doodle/models
 else export MODELS_DIR=/tmp/models; fi
@@ -29,21 +30,35 @@ serve() {   # start like the container CMD, wait for /health; $1 log file, $2 tr
 t0=$SECONDS; serve /tmp/doodle1.log 540
 echo "first start: /health 200 after $((SECONDS - t0)) s (MODELS_DIR=$MODELS_DIR)"
 python3 - <<'PY'
-import base64, io, json, urllib.error, urllib.request
+import base64, http.client, io, json, urllib.error, urllib.request
 from PIL import Image, ImageDraw, ImageStat
+URL = "http://127.0.0.1:7860"
+models = [m["key"] for m in json.load(urllib.request.urlopen(URL + "/api/options", timeout=10))["models"]]
+print("models:", models)
+assert models == ["sdxl-lightning", "flux2-klein"], f"FAIL: models {models}"
 sk = Image.new("RGB", (768, 768), "white")
 ImageDraw.Draw(sk).ellipse((200, 200, 560, 560), outline="black", width=10)
 buf = io.BytesIO(); sk.save(buf, "PNG")
-body = json.dumps({"sketch": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode(),
-                   "style": "watercolor", "seed": 42, "subject": "cat"}).encode()
-req = urllib.request.Request("http://127.0.0.1:7860/api/generate", data=body, headers={"Content-Type": "application/json"})
-r = json.load(urllib.request.urlopen(req, timeout=120))
-im = Image.open(io.BytesIO(base64.b64decode(r["image"].split(",", 1)[1])))
-sd = ImageStat.Stat(im.convert("L")).stddev[0]
-print(f"generate: {im.size[0]}x{im.size[1]} {im.format} in {r['seconds']} s, luminance stddev {sd:.1f}")
-assert im.size == (768, 768) and sd > 10, "FAIL: blank image"
+sketch = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+for model, style in (("sdxl-lightning", "watercolor"), ("flux2-klein", "christmas")):
+    body = json.dumps({"sketch": sketch, "style": style, "seed": 42, "subject": "cat", "model": model}).encode()
+    req = urllib.request.Request(URL + "/api/generate", data=body, headers={"Content-Type": "application/json"})
+    r = json.load(urllib.request.urlopen(req, timeout=120))
+    im = Image.open(io.BytesIO(base64.b64decode(r["image"].split(",", 1)[1])))
+    sd = ImageStat.Stat(im.convert("L")).stddev[0]
+    print(f"generate {model} {style}: {im.size[0]}x{im.size[1]} {im.format} in {r['seconds']} s, luminance stddev {sd:.1f}")
+    assert r["model"] == model and im.size == (768, 768) and sd > 10, f"FAIL: {model} gave a blank image"
+# Only the headers are sent: the server must refuse on Content-Length alone.
+conn = http.client.HTTPConnection("127.0.0.1", 7860, timeout=10)
+conn.putrequest("POST", "/api/generate")
+conn.putheader("Content-Type", "application/json")
+conn.putheader("Content-Length", "3000000")
+conn.endheaders()
+status = conn.getresponse().status
+print("3 MB request:", status)
+assert status == 413, f"FAIL: a 3 MB request got {status}"
 try:
-    urllib.request.urlopen("http://127.0.0.1:7860/api/gpu", timeout=10)
+    urllib.request.urlopen(URL + "/api/gpu", timeout=10)
     raise SystemExit("FAIL: /api/gpu still answers")
 except urllib.error.HTTPError as e:
     assert e.code == 404, f"FAIL: /api/gpu returned {e.code}"

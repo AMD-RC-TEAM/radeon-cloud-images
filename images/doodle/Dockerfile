@@ -1,15 +1,16 @@
-# doodle for Creative Factory (creative.oneclickamd.ai/apps/doodle/): draw, pick a style, and SDXL-Lightning 4-step with a
-# scribble ControlNet paints it on one W7900D (gfx1100). The code is chejh-amd/demos/doodle at DOODLE_COMMIT. No models in
-# the image: /app/start.sh downloads them (pinned by commit, through HF_ENDPOINT) into /models on first start, then serves 7860.
+# doodle for Creative Factory (creative.oneclickamd.ai/apps/doodle/): draw, pick a style and a model, and one W7900D (gfx1100)
+# paints it: SDXL-Lightning 4-step with a scribble ControlNet, or FLUX.2 [klein] 4B. The code is apps/doodle of
+# AMD-AIM/creative-factory-apps at DOODLE_COMMIT. No models in the image: /app/start.sh downloads them (about 26 GB, pinned by
+# commit, through HF_ENDPOINT) into /models on first start, then serves 7860.
 FROM docker.io/rocm/pytorch:rocm7.14.1_ubuntu24.04_py3.12_pytorch_release_2.12.0@sha256:cc9b00f90b85c97b015b040fa55c8d1b404b7cacc6ad57d74ee3451c97508da1
 
 # The build sets this to a PyPI mirror reachable from the build cluster; it is not kept in the image.
 ARG PIP_INDEX_URL
-ARG DOODLE_COMMIT=4c75ec4ba578ab2d5eb9389584134521243d90e9
+ARG DOODLE_COMMIT=543c69fb621891025b40c19285a9560ef4508530
 
 COPY requirements.txt fetch_src.py /tmp/rc/
-RUN python3 /tmp/rc/fetch_src.py tar chejh-amd/demos ${DOODLE_COMMIT} /tmp/rc/demos \
- && mv /tmp/rc/demos/doodle /app && chmod 755 /app/start.sh \
+RUN python3 /tmp/rc/fetch_src.py tar AMD-AIM/creative-factory-apps ${DOODLE_COMMIT} /tmp/rc/src \
+ && mv /tmp/rc/src/apps/doodle /app && chmod 755 /app/start.sh \
  && pip install --no-cache-dir --no-deps -r /tmp/rc/requirements.txt \
  && useradd --uid 10001 --create-home doodle \
  && mkdir -p /models /cache && chown 10001:10001 /models /cache \
