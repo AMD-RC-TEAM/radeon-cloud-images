@@ -1,0 +1,7 @@
+# Release settings for this image (read by tools/release.py and tools/upstream_check.py).
+name: local-inpainting
+rc_repo: rc/local-inpainting                 # Harbor: <pull registry>/rc/local-inpainting:rc-current is what the catalog row tracks
+catalog_row: "Local Inpainting · Workshop"   # a hidden catalog row; the workshop's Gallery template launches it
+smoke: local-inpainting                      # runs images/local-inpainting/smoke.sh
+upstream:            # the registry/repo come from the Dockerfile's FROM line
+  tag_regex: '^rocm7\.2\.1_ubuntu24\.04_py3\.12_pytorch_release_2\.9\.1$'   # the base stays where the workshop is validated (ROCm 7.2.1, PyTorch 2.9.1); the bot only reports re-pushes of this tag
