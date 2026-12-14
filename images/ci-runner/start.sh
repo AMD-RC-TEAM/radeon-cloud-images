@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Runner for AMD-RC-TEAM/radeon-cloud-images only (D-20261112-28). Registered once; the registration lives in /state.
+# Everything it needs is in the image (images/ci-runner), so it starts with no downloads.
+set -euo pipefail
+cd /home/runner
+cp /state/runner .runner; cp /state/credentials .credentials; cp /state/credentials_rsaparams .credentials_rsaparams
+chmod 600 .credentials .credentials_rsaparams
+export PATH=/opt/ci-venv/bin:/usr/local/bin:$PATH
+exec ./run.sh

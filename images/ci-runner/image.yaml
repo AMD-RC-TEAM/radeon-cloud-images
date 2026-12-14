@@ -1,0 +1,8 @@
+# Release settings for this image (read by tools/release.py and tools/upstream_check.py).
+name: ci-runner
+rc_repo: rc/ci-runner
+catalog_row: "ci-runner"   # label only: this repository's self-hosted Actions runner, not in the user catalog
+smoke: ci-runner
+notebook: false   # no sshd/JupyterLab: the smoke skips the shared SSH-environment check (tools/release.py)
+upstream:
+  tag_regex: '^2\.337\.0$'   # stay on the runner version the registration was made with; a bump is a reviewed change
