@@ -2,6 +2,9 @@
 # paints it: SDXL-Lightning 4-step with a scribble ControlNet, or FLUX.2 [klein] 4B. The code is apps/doodle of
 # AMD-AIM/creative-factory-apps at DOODLE_COMMIT. No models in the image: /app/start.sh downloads them (about 26 GB, pinned by
 # commit, through HF_ENDPOINT) into /models on first start, then serves 7860.
+# A deployment needs HF_ENDPOINT set, a persistent volume of about 30 GB at /models (otherwise the weights land on the
+# container's writable layer and are fetched again on every start), and a startup probe that allows about 15 minutes for
+# the first start (391 s on the CI's W7900D). A failed download exits start.sh; .complete is written only after all succeed.
 FROM docker.io/rocm/pytorch:rocm7.14.1_ubuntu24.04_py3.12_pytorch_release_2.12.0@sha256:cc9b00f90b85c97b015b040fa55c8d1b404b7cacc6ad57d74ee3451c97508da1
 
 # The build sets this to a PyPI mirror reachable from the build cluster; it is not kept in the image.

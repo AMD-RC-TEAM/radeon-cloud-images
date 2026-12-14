@@ -3,7 +3,8 @@
 #  1. GPU visible to torch; the image does not run as root.
 #  2. start.sh downloads the pinned models (about 26 GB) into MODELS_DIR, warms up both, and /health answers 200.
 #  3. /api/options lists SDXL-Lightning and FLUX.2 klein; /api/generate on a drawn circle returns a non-blank 768x768
-#     image from each; a body over the limit gets 413 before it is read; /api/gpu is gone (404).
+#     image from each. The request bounds hold: a body over the limit gets 413 before it is read, a JPEG or a sketch
+#     over 1024 px gets 400, and 10 klein requests at once overflow its queue (503). /api/gpu is gone (404).
 #  4. A second start finds the marker and skips the download.
 set -euo pipefail
 . "$(dirname "$0")/smoke_lib.sh"
@@ -31,19 +32,32 @@ t0=$SECONDS; serve /tmp/doodle1.log 540
 echo "first start: /health 200 after $((SECONDS - t0)) s (MODELS_DIR=$MODELS_DIR)"
 python3 - <<'PY'
 import base64, http.client, io, json, urllib.error, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageDraw, ImageStat
 URL = "http://127.0.0.1:7860"
 models = [m["key"] for m in json.load(urllib.request.urlopen(URL + "/api/options", timeout=10))["models"]]
 print("models:", models)
 assert models == ["sdxl-lightning", "flux2-klein"], f"FAIL: models {models}"
-sk = Image.new("RGB", (768, 768), "white")
-ImageDraw.Draw(sk).ellipse((200, 200, 560, 560), outline="black", width=10)
-buf = io.BytesIO(); sk.save(buf, "PNG")
-sketch = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
-for model, style in (("sdxl-lightning", "watercolor"), ("flux2-klein", "christmas")):
-    body = json.dumps({"sketch": sketch, "style": style, "seed": 42, "subject": "cat", "model": model}).encode()
+
+def circle(side, fmt="PNG"):   # a data URL of a drawn circle
+    sk = Image.new("RGB", (side, side), "white")
+    ImageDraw.Draw(sk).ellipse((side // 4, side // 4, side * 3 // 4, side * 3 // 4), outline="black", width=10)
+    buf = io.BytesIO(); sk.save(buf, fmt)
+    return f"data:image/{fmt.lower()};base64," + base64.b64encode(buf.getvalue()).decode()
+
+def generate(sketch, model="sdxl-lightning", style="watercolor", seed=42):   # (status, JSON body)
+    body = json.dumps({"sketch": sketch, "style": style, "seed": seed, "subject": "cat", "model": model}).encode()
     req = urllib.request.Request(URL + "/api/generate", data=body, headers={"Content-Type": "application/json"})
-    r = json.load(urllib.request.urlopen(req, timeout=120))
+    try:
+        with urllib.request.urlopen(req, timeout=300) as r:
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        return e.code, json.load(e)
+
+sketch = circle(768)
+for model, style in (("sdxl-lightning", "watercolor"), ("flux2-klein", "christmas")):
+    status, r = generate(sketch, model, style)
+    assert status == 200, f"FAIL: {model} returned {status} {r}"
     im = Image.open(io.BytesIO(base64.b64decode(r["image"].split(",", 1)[1])))
     sd = ImageStat.Stat(im.convert("L")).stddev[0]
     print(f"generate {model} {style}: {im.size[0]}x{im.size[1]} {im.format} in {r['seconds']} s, luminance stddev {sd:.1f}")
@@ -57,6 +71,16 @@ conn.endheaders()
 status = conn.getresponse().status
 print("3 MB request:", status)
 assert status == 413, f"FAIL: a 3 MB request got {status}"
+for name, bad, detail in (("JPEG sketch", circle(64, "JPEG"), "sketch must be a PNG data URL"),
+                          ("1025 px sketch", circle(1025), "sketch too large")):
+    status, r = generate(bad)
+    print(f"{name}: {status} {r['detail']}")
+    assert (status, r["detail"]) == (400, detail), f"FAIL: {name} got {status} {r}"
+# klein's line holds 6 (running and waiting); 10 at once leave some 503 "busy" right away.
+with ThreadPoolExecutor(10) as ex:
+    codes = sorted(s for s, _ in ex.map(lambda seed: generate(sketch, "flux2-klein", seed=seed), range(10)))
+print("10 klein at once:", {c: codes.count(c) for c in sorted(set(codes))})
+assert set(codes) == {200, 503} and codes.count(200) >= 6, f"FAIL: queue cap {codes}"
 try:
     urllib.request.urlopen(URL + "/api/gpu", timeout=10)
     raise SystemExit("FAIL: /api/gpu still answers")
