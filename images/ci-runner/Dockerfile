@@ -4,22 +4,21 @@
 FROM ghcr.io/actions/actions-runner:2.337.0@sha256:e5496277be5d09bc968b3d64911b74e219ac4a3f2edce956a3ecf9271bea1ef4
 
 USER root
-# kubectl and crane, pinned by sha256 (dl.k8s.io / GitHub release checksums), with the daocloud mirror as fallback.
-ARG KUBECTL_VERSION=v1.31.5
+# kubectl v1.31.5 and crane v0.20.2 come from a pinned build input, not the internet: the cluster's egress (~24 KB/s)
+# cuts a 56 MB download off (12-14). rc-artifacts/ci-runner-tools holds a tar of the two binaries; each is checked
+# here against its published identity: kubectl = dl.k8s.io's kubectl.sha256 for v1.31.5, crane = the binary inside
+# go-containerregistry_Linux_x86_64.tar.gz v0.20.2 (release checksum c14340087103ba9dadf61d45acd20675490fd0ccbd56ac7901fc1b502137f44b).
 ARG KUBECTL_SHA256=fbecbfd375b3686002c2e81d51c390172f5ffba3d6b47920d55342cb03f557af
-ARG CRANE_VERSION=v0.20.2
-ARG CRANE_TGZ_SHA256=c14340087103ba9dadf61d45acd20675490fd0ccbd56ac7901fc1b502137f44b
-RUN set -eu; d=$(mktemp -d); \
-    for base in https://dl.k8s.io https://files.m.daocloud.io/dl.k8s.io; do \
-      curl -fsSL --retry 3 --max-time 600 -o "$d/kubectl" "$base/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" && break; done; \
-    echo "${KUBECTL_SHA256}  $d/kubectl" | sha256sum -c -; \
-    install -m 0755 "$d/kubectl" /usr/local/bin/kubectl; \
-    for base in https://github.com https://files.m.daocloud.io/github.com; do \
-      curl -fsSL --retry 3 --max-time 600 -o "$d/crane.tgz" \
-        "$base/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz" && break; done; \
-    echo "${CRANE_TGZ_SHA256}  $d/crane.tgz" | sha256sum -c -; \
-    tar -xzf "$d/crane.tgz" -C "$d" crane; install -m 0755 "$d/crane" /usr/local/bin/crane; \
-    rm -rf "$d"
+ARG CRANE_SHA256=7e00f53d871214a6eff6f67eef434745af6fd5e1c04fb563df37b93cc352f8c1
+ARG CI_TOOLS_TAR_SHA256=e48ee6df29f2c8cdec42973453d4830eecda81c8a3057441ec5cfd615098db23
+COPY --from=rc-artifacts/ci-runner-tools@sha256:089ff806b4252a9e0ae2d3cd152b42f0ef95c9739567c33c95c212ed096f737a /artifact/ci-tools.tar /tmp/ci-tools/ci-tools.tar
+RUN set -eu; cd /tmp/ci-tools; \
+    echo "${CI_TOOLS_TAR_SHA256}  ci-tools.tar" | sha256sum -c -; \
+    tar -xf ci-tools.tar kubectl crane; \
+    echo "${KUBECTL_SHA256}  kubectl" | sha256sum -c -; \
+    echo "${CRANE_SHA256}  crane" | sha256sum -c -; \
+    install -m 0755 kubectl crane /usr/local/bin/; \
+    cd / && rm -rf /tmp/ci-tools
 
 # The Python release.py and harbor.py need (PyYAML, requests), in a venv at /opt/ci-venv. The base has no ensurepip,
 # so pip itself comes as a wheel pinned by sha256 and runs from that file; every package is installed by hash.
@@ -28,7 +27,7 @@ ARG PIP_WHEEL_URL=https://files.pythonhosted.org/packages/ef/7d/500c9ad20238fcfc
 ARG PIP_WHEEL_SHA256=3790624780082365f47549d032f3770eeb2b1e8bd1f7b2e02dace1afa361b4ed
 COPY requirements.txt /tmp/ci/requirements.txt
 RUN set -eu; \
-    curl -fsSL --retry 3 -o /tmp/ci/pip-24.3.1-py3-none-any.whl "${PIP_WHEEL_URL}"; \
+    curl -fsSL --retry 3 --max-time 900 -o /tmp/ci/pip-24.3.1-py3-none-any.whl "${PIP_WHEEL_URL}"; \
     echo "${PIP_WHEEL_SHA256}  /tmp/ci/pip-24.3.1-py3-none-any.whl" | sha256sum -c -; \
     python3 -m venv --without-pip /opt/ci-venv; \
     /opt/ci-venv/bin/python3 /tmp/ci/pip-24.3.1-py3-none-any.whl/pip install --no-cache-dir --require-hashes \
