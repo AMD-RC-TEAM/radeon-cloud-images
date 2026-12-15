@@ -3,6 +3,7 @@ name: ci-runner
 rc_repo: rc/ci-runner
 catalog_row: "ci-runner"   # label only: this repository's self-hosted Actions runner, not in the user catalog
 smoke: ci-runner
+smoke_gpu: false   # no GPU work: don't hold a GPU smoke slot
 notebook: false   # no sshd/JupyterLab: the smoke skips the shared SSH-environment check (tools/release.py)
 upstream:
-  tag_regex: '^2\.337\.0$'   # stay on the runner version the registration was made with; a bump is a reviewed change
+  tag_regex: '^2\.337\.0$'   # stay on the runner version the registration was made with; upstream_check skips non-docker.io FROMs, so a bump or a republished tag is a hand-made, reviewed PR

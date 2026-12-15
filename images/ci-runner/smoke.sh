@@ -11,4 +11,6 @@ python3 -c 'import yaml, requests; print("PyYAML", yaml.__version__, "requests",
 ! grep -nE 'curl|wget|pip3? install|get-pip|dl\.k8s|daocloud' /usr/local/bin/ci-runner-start.sh \
   || { echo "FAIL: the start script downloads"; exit 1; }
 test -x /home/runner/run.sh
+grep -q "disableUpdate = true" /usr/local/bin/ci-runner-start.sh || { echo "FAIL: start script does not disable self-update"; exit 1; }
+jq -n '{agentName:"x"} | .disableUpdate = true' | grep -q disableUpdate
 echo "SMOKE PASS"
