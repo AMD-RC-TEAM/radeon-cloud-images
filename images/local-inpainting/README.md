@@ -106,9 +106,13 @@ ComfyUI images, the image sets `TORCH_BLAS_PREFER_HIPBLASLT=0` (rocBLAS for torc
 
 ## Smoke
 
-[`smoke.sh`](smoke.sh) needs no models and no workshop files: the JupyterLab launch fast path, sshd, gfx1100 in torch,
+[`smoke.sh`](smoke.sh) needs no workshop files and one model: the JupyterLab launch fast path, sshd, gfx1100 in torch,
 the WebUI's Python packages, ComfyUI starting with no node import failure and without pinned memory, async offload or
-dynamic VRAM, and `torch_gemm_floor`.
+dynamic VRAM, one GPU inference through ComfyUI's API, and `torch_gemm_floor`. The inference is the workflow's
+background removal (the `RMBG` node with BEN2, with the workflow's settings) on a generated photo of a disc; the mask
+must cover the disc and leave the corners. BEN2 (1.1 GB, `1038lab/BEN2` at `7e1bfdf0`, checked by sha256) is kept in
+`$HF_HOME/local-inpainting/models/RMBG/BEN2`, so only the first run downloads it. The full workflow needs all 32 GB of
+models and is covered by the notebook run below.
 
 ## Validation
 
@@ -118,15 +122,17 @@ On 12-15, on a W7900D test machine (gfx1100, outside the CI cluster):
 - `docker build` of this directory passes (Tsinghua mirrors for `PIP_INDEX_URL` and `APT_MIRROR` from that machine).
   None of the 44,077 files of the base's `/opt/venv` is deleted, and numpy and typing_extensions keep the base's single
   `dist-info`, so the result does not depend on how the builder records deletions.
-- `smoke.sh` under the smoke Job's limits (one GPU, 48 GiB, 8 CPUs) prints `SMOKE PASS` after 15 s:
+- `smoke.sh` under the smoke Job's limits (one GPU, 48 GiB, 8 CPUs, `HF_ENDPOINT=https://hf-mirror.com`) prints
+  `SMOKE PASS` after 41 s with an empty `$HF_HOME` (BEN2 downloaded) and after 23 s with BEN2 cached:
 
   ```text
   jupyterlab: launch fast path OK
   jupyterlab: layer added 66 packages and changed none
   gradio 6.20.0
   ComfyUI on 8188 with the custom nodes loaded and the memory defaults off
-  gemm float32 4096^3: 24.0 TFLOPS (floor 12.0), blas=_BlasBackend.Cublas
-  gemm bfloat16 4096^3: 79.8 TFLOPS (floor 60.0), blas=_BlasBackend.Cublas
+  BEN2 background removal in 6.0 s: mask 1.00 on the disc, 0.00 in the corners
+  gemm float32 4096^3: 24.1 TFLOPS (floor 12.0), blas=_BlasBackend.Cublas
+  gemm bfloat16 4096^3: 80.4 TFLOPS (floor 60.0), blas=_BlasBackend.Cublas
   SMOKE PASS
   RC-VERSIONS {"ROCm":"7.2.1","Python":"3.12","PyTorch":"2.9.1","ComfyUI":"0.29.0"}
   ```
