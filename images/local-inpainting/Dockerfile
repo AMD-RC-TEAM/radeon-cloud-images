@@ -1,13 +1,14 @@
 # Local inpainting workshop (https://github.com/Kaihui-AMD/local-inpainting-workshop) on Radeon PRO W7900 / W7900D
 # (gfx1100): Qwen-Image-Edit-2511 FP8 with the Lightning 4-step LoRA in ComfyUI v0.29.0, the workflow's seven custom
-# nodes (BEN2 background removal runs on the GPU), and the workshop's Gradio WebUI and scripts in /opt/local-inpainting.
-# The ~32 GB of models are not in the image: a read-only mount at /models/local-inpainting is used when the platform
-# provides one (events); otherwise the notebook's prepare_models.sh downloads them into /workspace/models once. The
-# notebook comes from the workshop repository, which the Radeon Cloud template clones into /workspace.
+# nodes (BEN2 background removal runs on the GPU), and the Python packages of the workshop's Gradio WebUI.
+# The workshop itself (the notebook, app.py, workflow.json and the scripts) is not in the image: the Radeon Cloud template
+# clones the workshop repository into /workspace/local-inpainting-workshop, so it changes without an image rebuild.
+# The ~32 GB of models are not in the image either: a read-only mount at /models/local-inpainting is used when the
+# platform provides one (events); otherwise the notebook's prepare_models.sh downloads them into /workspace/models once.
 #
-# No RUN step executes code from the fetched ComfyUI, node or workshop trees: they are unpacked as data
-# (fetch_src.py, pinned commits), and the only build-time change to them is this directory's rc_memory_defaults.py
-# patching ComfyUI's comfy/cli_args.py.
+# No RUN step executes code from the fetched ComfyUI or node trees: they are unpacked as data (fetch_src.py, pinned
+# commits), and the only build-time change to them is this directory's rc_memory_defaults.py patching ComfyUI's
+# comfy/cli_args.py.
 FROM docker.io/rocm/pytorch:rocm7.2.1_ubuntu24.04_py3.12_pytorch_release_2.9.1@sha256:96a2fb24dec9896e2f8238178f0c49d0dcc4c7dcc597be09e4564316bd86d191
 
 # The build sets this to a PyPI mirror reachable from the build cluster; it is not kept in the image.
@@ -59,14 +60,6 @@ RUN python3 -m pip freeze --all | grep -E '^[A-Za-z0-9_.-]+==' > /tmp/rc/base-co
  && pip install --no-cache-dir --no-deps -c /tmp/rc/base-constraints.txt -r /tmp/rc/requirements.txt \
  && python3 -c 'import torch; assert torch.version.hip, torch.__version__; print("torch", torch.__version__, "hip", torch.version.hip)' \
  && rm -rf /tmp/rc /root/.cache
-
-# The workshop's WebUI (app.py), workflow.json, sample images and scripts (prepare_models.sh, one_click_start.sh,
-# validate_setup.py) at a pinned commit of the workshop repository.
-ARG WORKSHOP_COMMIT=9fff11befca0a33c292697a4e4351a2945443880
-COPY fetch_src.py /tmp/fetch_src.py
-RUN python3 /tmp/fetch_src.py tar Kaihui-AMD/local-inpainting-workshop ${WORKSHOP_COMMIT} /opt/local-inpainting \
- && echo "${WORKSHOP_COMMIT}" > /opt/local-inpainting/.source-commit \
- && rm -f /tmp/fetch_src.py
 
 # OpenSSH server baked in, so Radeon Cloud's SSH setup finds sshd and skips its launch-time apt install
 # (which depends on the Ubuntu archive being fast from the cluster). Host keys are generated per instance.
