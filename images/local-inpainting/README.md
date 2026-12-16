@@ -56,9 +56,9 @@ MODELS_DIR=/path/to/local-inpainting scripts/prepare_models.sh --verify --no-lin
 ```
 
 **Without a mount.** `scripts/prepare_models.sh` (section 2 of the notebook) uses the first complete copy it finds in
-`/opt/ComfyUI/models`, `/models/local-inpainting`, `/models`, `/workspace/models` or `~/models` (`MODELS_DIR` overrides
-the search) and links the files into `/opt/ComfyUI/models`. With `--download` and no complete copy, it downloads them
-into `/workspace/models`, so with Persistent /workspace this happens once per user.
+`/opt/ComfyUI/models`, `/models/local-inpainting`, `/models`, `/workspace/models` or `~/models` (a set `MODELS_DIR` is
+used instead) and links the files into `/opt/ComfyUI/models`. With `--download` and no complete copy, it downloads them
+into `MODELS_DIR`, or `/workspace/models` when it is not set, so with Persistent /workspace this happens once per user.
 
 ## Quick start
 

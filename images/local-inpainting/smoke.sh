@@ -29,7 +29,7 @@ for f in BEN2_Base.pth=926144a876bda06f125555b4f5a239ece89dc6eb838a863700ca9bf19
          BEN2.py=16e6132faefc112ea97072b93df40c847a33aad7c04a2e578b417e9ebb6094a7; do
   name=${f%%=*}; sum=${f#*=}
   echo "$sum  $BEN2_DIR/$name" | sha256sum -c --status 2>/dev/null && continue
-  curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "$BEN2_DIR/$name.$$" \
+  timeout 600 curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "$BEN2_DIR/$name.$$" \
     "${HF_ENDPOINT:-https://huggingface.co}/1038lab/BEN2/resolve/7e1bfdf0b53c9d93d82ed2bccf240ba33b3aed38/$name"
   echo "$sum  $BEN2_DIR/$name.$$" | sha256sum -c --status || { echo "FAIL: $name does not match its sha256"; exit 1; }
   mv "$BEN2_DIR/$name.$$" "$BEN2_DIR/$name"
@@ -51,12 +51,12 @@ prompt = {"1": {"class_type": "LoadImage", "inputs": {"image": "rc-smoke-disc.pn
 req = urllib.request.Request("http://127.0.0.1:8188/prompt", json.dumps({"prompt": prompt}).encode(),
                              {"Content-Type": "application/json"})
 try:
-    pid = json.load(urllib.request.urlopen(req))["prompt_id"]
+    pid = json.load(urllib.request.urlopen(req, timeout=60))["prompt_id"]
 except urllib.error.HTTPError as e:
     raise SystemExit(f"FAIL: ComfyUI rejected the prompt: {e.read().decode()[:2000]}")
 t0 = time.time()
 while True:
-    h = json.load(urllib.request.urlopen(f"http://127.0.0.1:8188/history/{pid}")).get(pid)
+    h = json.load(urllib.request.urlopen(f"http://127.0.0.1:8188/history/{pid}", timeout=30)).get(pid)
     if h and (h["status"].get("completed") or h["status"].get("status_str") == "error"):
         break
     if time.time() - t0 > 600:

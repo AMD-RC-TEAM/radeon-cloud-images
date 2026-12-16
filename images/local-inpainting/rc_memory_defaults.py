@@ -6,10 +6,8 @@ driver, a copy engine writing into host pages that are no longer mapped triggers
 resets from one ComfyUI tenant). With both features off ComfyUI uses plain host memory and synchronous copies;
 amdgpu-multigpu measured no speed cost on LTX-Video 2B (22-24 s per job either way).
 
-Dynamic VRAM (comfy-aimdo, on by default with ROCm >= 7.14) is off too: it uses the HIP virtual-memory API, and the
-ROCm 7.14.1 runtime in this image lacks the ROCr fix rocm-systems 1e0287ee (in ROCm 10.1), so under VRAM eviction
-pressure a warm ComfyUI returns black / NaN images from the third generation on (ComfyUI #15452/#16337, reproduced by
-amdgpu-multigpu 12-01). Costs some speed (LTX-Video 2B: 30-34 s vs 22-24 s per job); remove once the runtime has the fix.
+Dynamic VRAM (comfy-aimdo) is off too. On this base (ROCm 7.2.1), ComfyUI v0.29.0 enables it by default only on
+NVIDIA (main.py), so on the W7900D this default only keeps comfy-aimdo from initialising, as in the validated runs.
 
 The defaults are set in the argument parser itself, so they apply however ComfyUI is started (`comfyui-start`,
 `python3 main.py`, a notebook). RC_COMFYUI_UPSTREAM_MEMORY=1 restores ComfyUI's own defaults.

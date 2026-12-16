@@ -66,6 +66,14 @@ RUN python3 -m pip freeze --all | grep -E '^[A-Za-z0-9_.-]+==' > /tmp/rc/base-co
 COPY add_openssh.sh /tmp/add_openssh.sh
 RUN sh /tmp/add_openssh.sh && rm -f /tmp/add_openssh.sh
 
+# SSH sessions keep only the image's toolchain variables (tools/keep_image_env.sh), so set these two there as well:
+# login shells read /etc/profile.d, and `ssh host cmd` the first line of /etc/bash.bashrc.
+RUN printf '[ -n "${COMFYUI_DIR+x}" ] || export COMFYUI_DIR=%s\n[ -n "${GRADIO_ANALYTICS_ENABLED+x}" ] || export GRADIO_ANALYTICS_ENABLED=%s\n' \
+      "$COMFYUI_DIR" "$GRADIO_ANALYTICS_ENABLED" > /etc/profile.d/zz-local-inpainting-env.sh \
+ && { echo '[ -r /etc/profile.d/zz-local-inpainting-env.sh ] && . /etc/profile.d/zz-local-inpainting-env.sh  # local-inpainting'; \
+      cat /etc/bash.bashrc; } > /tmp/bash.bashrc \
+ && cat /tmp/bash.bashrc > /etc/bash.bashrc && rm -f /tmp/bash.bashrc
+
 # Radeon Cloud's launch step pip-installs JupyterLab into any image that lacks a compatible one (18-188 s per launch).
 # Bake it in, pinned, without changing anything already installed (add_jupyterlab.sh; the smoke verifies both).
 COPY add_jupyterlab.sh /tmp/add_jupyterlab.sh
