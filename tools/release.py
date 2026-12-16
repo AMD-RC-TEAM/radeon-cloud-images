@@ -33,7 +33,7 @@ def registry_hosts():
     return [r.split("/")[0] for r in (PULL, PUSH) if r]
 BUILD_NS = "amd-oneclick-ci-runners"
 KANIKO_PATH = "/kaniko-project/executor@sha256:8a4f9af8ef55ef8bfaf4cfd7b15dc956609e14a4402efefd5fb2e49a0c06e2c8"  # v1.23.2
-PIP_INDEX = "https://mirrors.aliyun.com/pypi/simple/"   # pypi.org is not reachable from the cluster
+PIP_INDEX = "https://pypi.tuna.tsinghua.edu.cn/simple/"   # pypi.org is not reachable from the cluster; aliyun throttles HTTP/1.1 (pip) to ~40 KB/s (12-15)
 HF_ENDPOINT = "https://hf-mirror.com"                   # huggingface.co is not reachable either
 HF_CACHE_HOSTPATH = "/nvme0/data/rc-images-ci-hf-cache"   # on the CI node (amd-oneclick.io/workload-ci=enabled)
 
