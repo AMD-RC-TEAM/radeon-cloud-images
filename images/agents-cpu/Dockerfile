@@ -1,5 +1,5 @@
 # Radeon Cloud Agents, the image for agent pods that run no model (Radeon-Cloud-Agents issue #8): the supervisor (the
-# one server in an agent's pod), the four agent harnesses at fixed versions (Claude Code, Codex, OpenCode, DeepSeek
+# one server in an agent's pod), the five agent harnesses at fixed versions (Claude Code, Codex, OpenCode, WorkBuddy Code, DeepSeek
 # Harness), the SSH server and the tools an agent's shell needs. No ROCm, no Strata, no vLLM and no model files: the
 # model is served elsewhere (a hosted API, or a model service in its own pod from images/agents-qwen38-flash-next).
 # An Agents release names this image under the key `cpu` and one image per model under the model's key.
@@ -51,6 +51,7 @@ RUN sh /tmp/rc/add_packages.sh python3 python3-venv python3-pip ca-certificates 
 ARG CLAUDE_VERSION=2.1.336
 ARG CODEX_VERSION=0.174.0
 ARG OPENCODE_VERSION=1.19.6
+ARG CODEBUDDY_VERSION=2.191.3
 ARG DSH_VERSION=0.2.2-rc.5
 ARG NODE_VERSION=24.11.1
 ARG NODE_SHA256=60e3b0a8500819514aca603487c254298cd776de0698d3cd08f11dba5b8289a8
@@ -58,7 +59,7 @@ ARG NODE_MIRROR=https://npmmirror.com/mirrors/node
 ARG NPM_REGISTRY=https://registry.npmmirror.com
 ARG SUPERVISOR_SHA256=fca97b0d1b9f8e4004693259183e8e92d85c159a855be8fedc0c41eb75ef0a08
 COPY --from=rc-artifacts/agents-supervisor@sha256:7f379cc217d0bfd01f1c55ffa7160190175266391096d421afb4cf4420f8b41d /artifact/supervisor.tar /tmp/rc/supervisor.tar
-COPY add_agents.sh fetch.py npm-agents.package.json npm-agents.package-lock.json npm-dsh.package.json npm-dsh.package-lock.json /tmp/rc/
+COPY add_agents.sh fetch.py npm-agents.package.json npm-agents.package-lock.json npm-dsh.package.json npm-dsh.package-lock.json npm-workbuddy.package.json npm-workbuddy.package-lock.json /tmp/rc/
 RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL:-$PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_agents.sh && rm -rf /tmp/rc
 
 # Runtime settings. AGENTS_SSH_PORT: the supervisor's sshd listens on 2222; the Agents side maps its Service port 22 to it.

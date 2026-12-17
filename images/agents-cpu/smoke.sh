@@ -26,7 +26,7 @@ done
 echo "no model server: no /opt/rocm, /opt/b0, /opt/strata, /opt/vllm"
 
 # ---- 2. Harnesses and tools ----
-for a in claude codex opencode dsh; do
+for a in claude codex opencode dsh codebuddy; do
   want=$(python3 -c 'import json,sys; print(json.load(open("/opt/agents/versions.json"))[sys.argv[1]])' "$a")
   got=$(timeout 120 "/opt/agents/bin/$a" --version 2>&1) || { echo "$got"; echo "FAIL: $a --version"; exit 1; }
   grep -qF -- "$want" <<<"$got" || { echo "FAIL: $a --version printed '$got', want $want"; exit 1; }

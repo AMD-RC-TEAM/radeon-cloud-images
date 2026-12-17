@@ -1,6 +1,6 @@
 # Radeon Cloud Agents, the image for Qwen3.8-Flash-Next: Strata (our RDNA3 engine) with the model's prepared files, plus
-# the same Agents layer as images/agents-cpu: the supervisor (the one server in an agent's pod) and the four agent
-# harnesses at fixed versions (Claude Code, Codex, OpenCode, DeepSeek Harness). One image per model (Radeon-Cloud-Agents
+# the same Agents layer as images/agents-cpu: the supervisor (the one server in an agent's pod) and the five agent
+# harnesses at fixed versions (Claude Code, Codex, OpenCode, WorkBuddy Code, DeepSeek Harness). One image per model (Radeon-Cloud-Agents
 # issue #8): an Agents release names this image under the key `qwen38-flash-next` and images/agents-cpu under `cpu`.
 # It replaces images/agents, which also held vLLM for Qwen3-14B; that model and vLLM are gone from Agents.
 # Not a notebook image: Agents pods run this image's command (the supervisor), or
@@ -92,6 +92,7 @@ RUN echo "${GGUF_PY_SHA256}  /tmp/rc/gguf-py.tar" | sha256sum -c - && \
 ARG CLAUDE_VERSION=2.1.336
 ARG CODEX_VERSION=0.174.0
 ARG OPENCODE_VERSION=1.19.6
+ARG CODEBUDDY_VERSION=2.191.3
 ARG DSH_VERSION=0.2.2-rc.5
 ARG NODE_VERSION=24.11.1
 ARG NODE_SHA256=60e3b0a8500819514aca603487c254298cd776de0698d3cd08f11dba5b8289a8
@@ -99,7 +100,7 @@ ARG NODE_MIRROR=https://npmmirror.com/mirrors/node
 ARG NPM_REGISTRY=https://registry.npmmirror.com
 ARG SUPERVISOR_SHA256=fca97b0d1b9f8e4004693259183e8e92d85c159a855be8fedc0c41eb75ef0a08
 COPY --from=rc-artifacts/agents-supervisor@sha256:7f379cc217d0bfd01f1c55ffa7160190175266391096d421afb4cf4420f8b41d /artifact/supervisor.tar /tmp/rc/supervisor.tar
-COPY add_agents.sh fetch.py npm-agents.package.json npm-agents.package-lock.json npm-dsh.package.json npm-dsh.package-lock.json /tmp/rc/
+COPY add_agents.sh fetch.py npm-agents.package.json npm-agents.package-lock.json npm-dsh.package.json npm-dsh.package-lock.json npm-workbuddy.package.json npm-workbuddy.package-lock.json /tmp/rc/
 RUN PIP_INDEX_URL=${AGENTS_PIP_INDEX_URL:-$PIP_INDEX_URL} PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 sh /tmp/rc/add_agents.sh && rm -rf /tmp/rc
 #    strata is unchanged by the Agents layer: the same libraries, the same files as add_strata.sh recorded.
 RUN ldd /opt/b0/current/bin/strata | awk '$2 == "=>" && $3 ~ /^\// {print $1, $3}' | while read -r name path; do \

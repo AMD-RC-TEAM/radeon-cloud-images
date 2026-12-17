@@ -18,8 +18,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IMAGES = sorted(d for d in os.listdir(os.path.join(ROOT, "images"))
                 if d.startswith("agents-") and os.path.isfile(os.path.join(ROOT, "images", d, "Dockerfile")))
 FILES = ["add_agents.sh", "add_openssh.sh", "add_packages.sh", "fetch.py", "npm-agents.package.json",
-         "npm-agents.package-lock.json", "npm-dsh.package.json", "npm-dsh.package-lock.json"]
-PINS = re.compile(r"^(ARG (CLAUDE_VERSION|CODEX_VERSION|OPENCODE_VERSION|DSH_VERSION|NODE_VERSION|NODE_SHA256|NODE_MIRROR|"
+         "npm-agents.package-lock.json", "npm-dsh.package.json", "npm-dsh.package-lock.json",
+         "npm-workbuddy.package.json", "npm-workbuddy.package-lock.json"]
+PINS = re.compile(r"^(ARG (CLAUDE_VERSION|CODEX_VERSION|OPENCODE_VERSION|CODEBUDDY_VERSION|DSH_VERSION|NODE_VERSION|NODE_SHA256|NODE_MIRROR|"
                   r"NPM_REGISTRY|SUPERVISOR_SHA256|APT_MIRROR|AGENTS_PIP_INDEX_URL)=.*"
                   r"|COPY --from=rc-artifacts/agents-supervisor@.*"
                   r"|COPY add_agents\.sh .*"
