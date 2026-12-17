@@ -1,5 +1,10 @@
 # Agents · image for agent pods that run no model
 
+WorkBuddy Code uses the pinned Node 24 CLI in this image and the matching read-only
+workspace runtime mounted by the Agents deployment. Verify the web smoke test and
+approve this image by digest before enabling WorkBuddy. The base supervisor artifact
+is unchanged for other agents.
+
 Not a notebook image. Agents pods (Radeon-Cloud-Agents) run its command, the supervisor. It is the image of every agent
 pod that does not serve a model itself: the model is a hosted API, or a model service in its own pod. The default user
 is root, as in RCI's notebook images (owner decision 12-02): pods run as root with `allowPrivilegeEscalation: false` and

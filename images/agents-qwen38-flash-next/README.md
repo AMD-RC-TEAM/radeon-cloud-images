@@ -1,5 +1,10 @@
 # Agents · Qwen3.8-Flash-Next (Strata) image of a Radeon Cloud Agents release
 
+WorkBuddy Code uses the pinned Node 24 CLI in this image and the matching read-only
+workspace runtime mounted by the Agents deployment. Verify the web smoke test and
+approve this image by digest before enabling WorkBuddy. The base supervisor artifact
+is unchanged for other agents.
+
 Not a notebook image. Agents pods (Radeon-Cloud-Agents) run its command, the supervisor; the model alone is served with
 `python -m radeon_agents.supervisor.strata_serve`. The default user is root, as in RCI's notebook images (owner decision
 12-02): pods run as root with `allowPrivilegeEscalation: false` and every capability dropped except the few the pod adds

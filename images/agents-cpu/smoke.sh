@@ -44,6 +44,39 @@ bad=$(find /opt -xdev ! -type l -perm -0002 2>/dev/null | head -5)
 [ -z "$bad" ] || { echo "FAIL: world-writable under /opt: $bad"; exit 1; }
 echo "/opt: nothing world-writable"
 
+# Exercise the native loopback gateway without signing in or calling a model.
+python3 - <<'PY'
+import os, subprocess, tempfile, time, urllib.request
+
+with tempfile.TemporaryDirectory() as home:
+    env = dict(os.environ, HOME=home, CODEBUDDY_CONFIG_DIR=home + "/config", DISABLE_AUTOUPDATER="1")
+    with subprocess.Popen(["/opt/agents/bin/codebuddy", "--serve", "--agent", "cli",
+                           "--host", "127.0.0.1", "--port", "4098", "--base-path", "/smoke/p/4098",
+                           "--auth", "password"], cwd=home, env=env,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT) as server:
+        try:
+            client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            for _ in range(60):
+                if server.poll() is not None:
+                    raise SystemExit("WorkBuddy Code exited before serving its web UI")
+                try:
+                    with client.open("http://127.0.0.1:4098/smoke/p/4098/", timeout=2) as page:
+                        if page.headers.get_content_type() == "text/html" and b"<html" in page.read(512).lower():
+                            break
+                except OSError:
+                    pass
+                time.sleep(1)
+            else:
+                raise SystemExit("WorkBuddy Code web UI did not start")
+        finally:
+            server.terminate()
+            try:
+                server.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                server.kill()
+PY
+echo "WorkBuddy Code: native web UI started"
+
 # ---- 3. The supervisor ----
 /opt/agents/venv/bin/python -c 'import radeon_agents.supervisor.main, radeon_agents.supervisor.ssh, json; print("supervisor imports:", json.load(open("/opt/agents/app/release.json")))'
 rc=0; (cd "$t" && env -u AGENTS_AGENT timeout 60 /opt/agents/venv/bin/python -m radeon_agents.supervisor.main >"$t/sup.log" 2>&1) || rc=$?

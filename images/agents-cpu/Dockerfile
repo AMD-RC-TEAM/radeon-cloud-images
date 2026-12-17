@@ -51,6 +51,8 @@ RUN sh /tmp/rc/add_packages.sh python3 python3-venv python3-pip ca-certificates 
 ARG CLAUDE_VERSION=2.1.336
 ARG CODEX_VERSION=0.174.0
 ARG OPENCODE_VERSION=1.19.6
+# WorkBuddy uses the matching read-only supervisor package mounted by the
+# Agents deployment. The base artifact remains the default for other agents.
 ARG CODEBUDDY_VERSION=2.191.3
 ARG DSH_VERSION=0.2.2-rc.5
 ARG NODE_VERSION=24.11.1
