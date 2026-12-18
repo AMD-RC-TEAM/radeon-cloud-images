@@ -1,0 +1,10 @@
+# Release settings for this image (read by tools/release.py and tools/upstream_check.py).
+name: tf-strata
+rc_repo: rc/tf-strata
+catalog_row: "tf-strata"   # label only: a Token Factory serving image, not in the user catalog
+smoke: tf-strata
+notebook: false   # no sshd/JupyterLab: the smoke skips the shared SSH-environment check (tools/release.py)
+upstream:
+  # Stay on ROCm 7.2.4 (the engine bundle is built and checked against it).
+  tag_regex: '^7\.2\.4-complete$'
+smoke_seccomp: RuntimeDefault   # as the Token Factory workers run: the CPU-slice wrapper must still slice when set_mempolicy is refused
