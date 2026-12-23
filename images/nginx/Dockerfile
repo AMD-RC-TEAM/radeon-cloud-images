@@ -4,4 +4,4 @@
 FROM docker.io/library/nginx:1.30.8@sha256:5fa52b9493ccae58b850274d6dcd64e4ec8cf6ab3d2db3120a3ea28aa01aef2a
 
 # CI probe only (A2-20261217-26): never merged.
-LABEL org.radeon-cloud.ci-probe="pull-switch-20261223"
+LABEL org.radeon-cloud.ci-probe="pull-switch-20261223-after-keydrop"
