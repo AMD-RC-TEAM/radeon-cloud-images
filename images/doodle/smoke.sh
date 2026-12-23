@@ -2,9 +2,10 @@
 # Smoke for doodle on one W7900D, run the way Creative Factory runs it: as the image's non-root user, /app/start.sh.
 #  1. GPU visible to torch; the image does not run as root.
 #  2. start.sh downloads the pinned models (about 26 GB) into MODELS_DIR, warms up both, and /health answers 200.
-#  3. /api/options lists SDXL-Lightning and FLUX.2 klein; /api/generate on a drawn circle returns a non-blank 768x768
-#     image from each. The request bounds hold: a body over the limit gets 413 before it is read, a JPEG or a sketch
-#     over 1024 px gets 400, and 10 klein requests at once overflow its queue (503). /api/gpu is gone (404).
+#  3. The home page includes the gallery controls. /api/options lists SDXL-Lightning and FLUX.2 klein.
+#     /api/generate on a drawn circle returns a non-blank 768x768 JPEG from each. A body over the limit gets 413
+#     before it is read, a JPEG or a sketch over 1024 px gets 400, and 10 klein requests at once overflow its queue
+#     (503). /api/gpu is gone (404).
 #  4. A second start finds the marker and skips the download.
 set -euo pipefail
 . "$(dirname "$0")/smoke_lib.sh"
@@ -35,6 +36,13 @@ import base64, http.client, io, json, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageDraw, ImageStat
 URL = "http://127.0.0.1:7860"
+# Catch stale or missing frontend files. Browser interactions are tested separately.
+with urllib.request.urlopen(URL + "/", timeout=10) as page:
+    html = page.read().decode("utf-8")
+for control in ("gallery", "restoreWork", "deleteWork", "detailDownload", "downloadCard"):
+    assert f'id="{control}"' in html, f"FAIL: home page missing {control}"
+print("gallery controls: OK")
+
 models = [m["key"] for m in json.load(urllib.request.urlopen(URL + "/api/options", timeout=10))["models"]]
 print("models:", models)
 assert models == ["sdxl-lightning", "flux2-klein"], f"FAIL: models {models}"
@@ -58,7 +66,9 @@ sketch = circle(768)
 for model, style in (("sdxl-lightning", "watercolor"), ("flux2-klein", "christmas")):
     status, r = generate(sketch, model, style)
     assert status == 200, f"FAIL: {model} returned {status} {r}"
-    im = Image.open(io.BytesIO(base64.b64decode(r["image"].split(",", 1)[1])))
+    prefix, data = r["image"].split(",", 1)
+    im = Image.open(io.BytesIO(base64.b64decode(data)))
+    assert prefix == "data:image/jpeg;base64" and im.format == "JPEG", f"FAIL: {model} did not return a JPEG"
     sd = ImageStat.Stat(im.convert("L")).stddev[0]
     print(f"generate {model} {style}: {im.size[0]}x{im.size[1]} {im.format} in {r['seconds']} s, luminance stddev {sd:.1f}")
     assert r["model"] == model and im.size == (768, 768) and sd > 10, f"FAIL: {model} gave a blank image"

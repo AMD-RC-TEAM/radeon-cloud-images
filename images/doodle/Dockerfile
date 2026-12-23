@@ -5,11 +5,12 @@
 # A deployment needs HF_ENDPOINT set, a persistent volume of about 30 GB at /models (otherwise the weights land on the
 # container's writable layer and are fetched again on every start), and a startup probe that allows about 15 minutes for
 # the first start (391 s on the CI's W7900D). A failed download exits start.sh; .complete is written only after all succeed.
+# Creative Factory's iframe needs allow-downloads for artwork and comparison card downloads.
 FROM docker.io/rocm/pytorch:rocm7.14.1_ubuntu24.04_py3.12_pytorch_release_2.12.0@sha256:cc9b00f90b85c97b015b040fa55c8d1b404b7cacc6ad57d74ee3451c97508da1
 
 # The build sets this to a PyPI mirror reachable from the build cluster; it is not kept in the image.
 ARG PIP_INDEX_URL
-ARG DOODLE_COMMIT=543c69fb621891025b40c19285a9560ef4508530
+ARG DOODLE_COMMIT=1ace006729775883303670a0502e27e2bc879e9f
 
 COPY requirements.txt fetch_src.py /tmp/rc/
 RUN python3 /tmp/rc/fetch_src.py tar AMD-AIM/creative-factory-apps ${DOODLE_COMMIT} /tmp/rc/src \
