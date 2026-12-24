@@ -7,11 +7,7 @@ set -euo pipefail
 jupyterlab_fast_path
 openssh_baked
 no_in_image_welcome
-LD_LIBRARY_PATH="/opt/contest/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" python3 - <<'PY'
-import ctypes
-bridge = ctypes.CDLL("/opt/contest/librcq4.so")
-print("Q4 bridge loaded:", bridge._name)
-PY
+PYTHONPATH=/opt/contest python3 -c 'from rcnative.model import EntryClass; assert EntryClass.__name__ == "Qwen4NativeForCausalLM"; print("Qwen4 native model imported")'
 MODEL=${SMOKE_MODEL_DIR:-/models/Qwen2.5-0.5B-Instruct}
 PORT=30000
 grep -m1 -E 'gfx1100' <<<"$(rocminfo)"

@@ -61,26 +61,7 @@ CMD ["bash"]
 # JupyterLab terminals start "$SHELL -l" and fall back to sh when SHELL is unset (no history, no tab completion).
 ENV SHELL=/bin/bash
 
-# Contest backend for Qwen4-35B-A3B Q4 GGUF. Keep the toolchain, source and build
-# tree temporary. Only serve.sh and the bridge smoke select the private libraries.
-COPY bridge.cpp link.sh prepare.py serve.sh bench.py download.py checksums.txt /opt/contest/
-COPY model.py /opt/contest/rcq4/
-RUN set -eu; \
-    touch /opt/contest/rcq4/__init__.py; \
-    work=$(mktemp -d); \
-    src="$work/llama.cpp"; \
-    mkdir -p "$src"; \
-    curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 --max-time 240 \
-      https://codeload.github.com/ggml-org/llama.cpp/tar.gz/8fc66207115f6d567061819b19b01c632b1d4de9 \
-      -o "$work/llama.tar.gz"; \
-    tar -xzf "$work/llama.tar.gz" --strip-components=1 -C "$src"; \
-    python3 -m pip install --no-cache-dir --no-deps --target "$work/tools" cmake==3.31.6; \
-    export PATH="$work/tools/cmake/data/bin:$PATH"; \
-    cmake -S "$src" -B "$work/build" -DGGML_HIP=ON -DAMDGPU_TARGETS=gfx1100 \
-      -DCMAKE_HIP_ARCHITECTURES=gfx1100 -DCMAKE_BUILD_TYPE=Release \
-      -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DGGML_NATIVE=OFF \
-      -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_INSTALL_RPATH='$ORIGIN'; \
-    cmake --build "$work/build" --target llama -j 10; \
-    bash /opt/contest/link.sh "$src" "$work/build/bin"; \
-    install -m 644 "$src/LICENSE" /opt/contest/LICENSE.llama.cpp; \
-    rm -rf "$work"
+# Contest backend: native SGLang model and GPU kernels. No bundled weights.
+COPY launch.py moe.py ple.py qsa.py serve.sh bench.py download.py checksums.txt /opt/contest/
+COPY model.py /opt/contest/rcnative/
+RUN touch /opt/contest/rcnative/__init__.py && python3 -m compileall -q /opt/contest

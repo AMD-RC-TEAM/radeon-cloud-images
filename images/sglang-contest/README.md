@@ -1,35 +1,23 @@
-# Build on SGLang Â· Qwen4-35B-A3B Q4 on Radeon PRO W7900D (gfx1100)
+# Build on SGLang | Qwen4-35B-A3B Q4 on gfx1100
 
-## Run the contest model
+From a terminal with one 48 GiB GPU and at least 40 GB available under /workspace:
 
-On a single W7900D, download the weights and start the server from the terminal:
+    cd /opt/contest && python download.py && bash serve.sh
 
-```bash
-cd /opt/contest && python download.py && bash serve.sh
-```
+This TP=1 text-only port registers Qwen4NativeForCausalLM through SGLang's external model
+registry. SGLang runs all 40 decoder layers, with 30 GDN layers using SGLang FLA kernels
+and 10 QSA layers using the paged KV pool. Triton kernels handle routed experts and
+sparse attention. The large PLE table stays mapped on the CPU. GGUF is only the weight
+format. The launcher expects the exact two UD-Q4_K_M shards verified by download.py.
+The pool config describes the ten KV layers. A separate state tensor serves each GDN.
+The 131072 token budget is shared across up to 32 requests. Prefix reuse, overlap,
+and graph capture are disabled. Use only the supplied launcher and tokenizer.
 
-The image contains the SGLang adapter and a HIP build of
-[llama.cpp](https://github.com/ggml-org/llama.cpp/tree/8fc66207115f6d567061819b19b01c632b1d4de9)
-for GGUF execution. The weights are downloaded separately. The launcher selects the private libraries
-under `/opt/contest/lib` for this process. Use the contest launcher for this Q4 model.
+CI imports the port and performs general SGLang smoke tests. Run the model separately
+and benchmark from another terminal with:
 
-The image smoke test checks that the bridge loads, then runs the standard SGLang text and image
-tests below. Qwen4 concurrency and context-length tests require a separate run with the downloaded weights.
-
-## Serving profiles
-
-The default launcher keeps synchronous scheduling. To test the throughput
-profile, run `RC_ASYNC=1 RC_OVERLAP=1 bash serve.sh`. RC_ASYNC stages logits
-in two reusable pinned CPU buffers with an event fence per buffer. RC_OVERLAP
-lets SGLang overlap scheduling with execution. The switches are independent.
-For interactive workloads compare time to first token before enabling both.
-The GGUF engine also prefetches rows of the host-mapped embedding table.
-
-All active requests share 131072 tokens by default. The scheduler reserves
-one slot per running request (up to 32). This adapter supports text generation
-on one GPU. It does not provide prompt logprobs, vision or prefix reuse.
-The small HF config in prepare.py describes scheduler bookkeeping only.
-Use device-level VRAM measurements for the actual GGUF model and KV cache.
+    cd /opt/contest
+    python bench.py --model qwen4 --tokenizer /workspace/token/tokenizer-compat --seed 235 --concurrency 1-32 --inputs 128 --output 64 --rounds 3 --jsonl sweep.jsonl
 
 ## Standard SGLang models
 
