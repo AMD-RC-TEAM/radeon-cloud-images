@@ -50,3 +50,4 @@ for question, expected in [("请只回复数字，17+25等于多少？", "42"),
     print("Qwen4 chat:", text)
 PY
 grep 'Qwen4NativeForCausalLM.forward True 40 layers, finite' "$LOG"
+echo "SMOKE PASS"
