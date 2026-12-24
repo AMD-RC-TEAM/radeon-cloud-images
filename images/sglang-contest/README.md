@@ -1,4 +1,4 @@
-# Build on SGLang · Qwen4-35B-A3B Q4 on Radeon PRO W7900D (gfx1100)
+# Build on SGLang Â· Qwen4-35B-A3B Q4 on Radeon PRO W7900D (gfx1100)
 
 ## Run the contest model
 
@@ -15,6 +15,21 @@ under `/opt/contest/lib` for this process. Use the contest launcher for this Q4 
 
 The image smoke test checks that the bridge loads, then runs the standard SGLang text and image
 tests below. Qwen4 concurrency and context-length tests require a separate run with the downloaded weights.
+
+## Serving profiles
+
+The default launcher keeps synchronous scheduling. To test the throughput
+profile, run `RC_ASYNC=1 RC_OVERLAP=1 bash serve.sh`. RC_ASYNC stages logits
+in two reusable pinned CPU buffers with an event fence per buffer. RC_OVERLAP
+lets SGLang overlap scheduling with execution. The switches are independent.
+For interactive workloads compare time to first token before enabling both.
+The GGUF engine also prefetches rows of the host-mapped embedding table.
+
+All active requests share 131072 tokens by default. The scheduler reserves
+one slot per running request (up to 32). This adapter supports text generation
+on one GPU. It does not provide prompt logprobs, vision or prefix reuse.
+The small HF config in prepare.py describes scheduler bookkeeping only.
+Use device-level VRAM measurements for the actual GGUF model and KV cache.
 
 ## Standard SGLang models
 

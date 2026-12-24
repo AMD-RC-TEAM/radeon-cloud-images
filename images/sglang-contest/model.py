@@ -12,6 +12,12 @@ class RadeonQwen4GGUF(torch.nn.Module):
         self.lib.start_q4.argtypes = [c.c_char_p] + [c.c_int]*4
         self.lib.step_q4.argtypes = [c.c_int]*2 + [c.c_void_p]*4
         self.slots = int(os.environ["RC_SEQS"])
+        self.async_copy = os.getenv("RC_ASYNC", "0") == "1"
+        self.cursor = 0
+        self.events = [None, None]
+        if self.async_copy:
+            self.staging = torch.empty((2,self.slots,config.vocab_size),
+                                       dtype=torch.float32, device="cpu",pin_memory=True)
         # Chunked prefill keeps its pool slot. Free recurrent state and KV
         # immediately on completion, abort or retraction, even for idle slots.
         from sglang.srt.mem_cache.memory_pool import ReqToTokenPool
@@ -43,12 +49,22 @@ class RadeonQwen4GGUF(torch.nn.Module):
                            dtype=torch.int32,device="cpu")
         ids = input_ids.to(device="cpu",dtype=torch.int32).contiguous()
         pos = positions.to(device="cpu",dtype=torch.int32).contiguous()
-        out = torch.empty((len(req),self.vocab),dtype=torch.float32,device="cpu")
+        if self.async_copy:
+            idx = self.cursor
+            self.cursor ^= 1
+            if self.events[idx] is not None:
+                self.events[idx].synchronize()
+            out = self.staging[idx,:len(req)]
+        else:
+            out = torch.empty((len(req),self.vocab),dtype=torch.float32,device="cpu")
         rc = self.lib.step_q4(ids.numel(),len(req),ids.data_ptr(),pos.data_ptr(),
                               seq.data_ptr(),out.data_ptr())
         if rc:
             raise RuntimeError(f"GGUF decode rc={rc} req={req} lengths={lengths} positions={pos[:4]}")
-        return LogitsProcessorOutput(next_token_logits=out.to(input_ids.device))
+        logits = out.to(input_ids.device,non_blocking=self.async_copy)
+        if self.async_copy:
+            self.events[idx] = torch.cuda.current_stream().record_event()
+        return LogitsProcessorOutput(next_token_logits=logits)
 
 
 EntryClass = RadeonQwen4GGUF
