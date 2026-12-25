@@ -1,0 +1,7 @@
+# Release settings for this image (read by tools/release.py and tools/upstream_check.py).
+name: xgoduck-supermimic-workshop
+rc_repo: rc/xgoduck-supermimic-workshop          # Harbor: <pull registry>/rc/xgoduck-supermimic-workshop:rc-current is what the catalog row tracks
+catalog_row: "XgoDuck SuperMimic · Workshop"     # a hidden catalog row; the workshop's Gallery template launches it
+smoke: xgoduck-supermimic-workshop               # runs images/xgoduck-supermimic-workshop/smoke.sh
+upstream:            # the registry/repo come from the Dockerfile's FROM line
+  tag_regex: '^rocm7\.2\.4_ubuntu24\.04_py3\.12_pytorch_release_2\.10\.0$'   # the base stays where the workshop is validated (ROCm 7.2, PyTorch 2.10); the bot only reports re-pushes of this tag
