@@ -1,0 +1,8 @@
+# Release settings for this image (read by tools/release.py and tools/upstream_check.py).
+name: incident-capture
+rc_repo: rc/incident-capture
+catalog_row: "incident-capture"   # label only: rc-ops' GPU-fault capture tool image, not in the user catalog
+smoke: incident-capture
+notebook: false   # no sshd/JupyterLab: the smoke skips the shared SSH-environment check (tools/release.py)
+upstream:
+  tag_regex: '^rocm10\.0_ubuntu26\.04_py3\.14_pytorch_release_2\.13\.[0-9]+$'   # stay on the capture script's ROCm/PyTorch

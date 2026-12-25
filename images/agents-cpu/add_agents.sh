@@ -1,10 +1,10 @@
 #!/bin/sh
-# The Agents side of the image, in /opt/agents (the paths the supervisor and Radeon-Cloud-Agents' deploy/direct/render.py
+# The Agents side of an Agents image (the same file in images/agents-cpu and images/agents-qwen38-flash-next; keep them
+# identical, tools/check_agents_shared.py checks), in /opt/agents (the paths the supervisor and Radeon-Cloud-Agents' deploy/direct/render.py
 # already use):
 #   /opt/agents/node24       Node.js (sha256-checked); every harness runs on it
 #   /opt/agents/npm, /dsh    Claude Code, Codex, OpenCode and DeepSeek Harness (npm ci from npm-agents.*, npm-dsh.* lockfiles)
-#   /opt/agents/bin          claude, codex, opencode, dsh, rg, and vllm / hf from /opt/vllm (the supervisor puts this
-#                            folder first on its children's PATH, so its default `vllm serve` / `hf download` find them)
+#   /opt/agents/bin          claude, codex, opencode, dsh, rg (the supervisor puts this folder first on its children's PATH)
 #   /opt/agents/app          the supervisor artifact (src/radeon_agents, web/, requirements.lock, release.json)
 #   /opt/agents/venv         the supervisor's own Python, from the artifact's lock (--no-deps), with a .pth to app/src
 #   /opt/agents/versions.json  the versions of this release (read by the smoke and by operators)
@@ -50,8 +50,6 @@ for a in claude codex opencode; do
 done
 printf '#!/bin/sh\nPATH=/opt/agents/node24/bin:$PATH exec /opt/agents/dsh/node_modules/.bin/dsh "$@"\n' > $T/bin/dsh
 ln -sfn /usr/bin/rg $T/bin/rg
-ln -sfn /opt/vllm/bin/vllm $T/bin/vllm
-ln -sfn /opt/vllm/bin/hf $T/bin/hf
 
 # The supervisor: its artifact (sha256-checked), its venv from the artifact's lock, and app/src on that venv's path.
 cd $R

@@ -5,9 +5,9 @@
 #   serving scripts and binaries: /opt/b0/<version>, with /opt/b0/current pointing at it.
 # The bundle ships some directories and files as owner-only (bin/ is 0700): everything is made readable and every
 # directory searchable (as in the other images' /opt), owned by root, and the entry points executable.
-# Last, it records the libraries the engine resolves now, before anything for vLLM is installed:
-# /opt/b0/libs.before has one line per library, "<soname> <resolved path> <sha256 of the file>". add_vllm.sh and the
-# smoke compare against it, so a later layer cannot change what strata loads without failing the build.
+# Last, it records the libraries the engine resolves now, before the Agents layer is installed:
+# /opt/b0/libs.before has one line per library, "<soname> <resolved path> <sha256 of the file>". The Dockerfile's last
+# build step and the smoke compare against it, so a later layer cannot change what strata loads without failing the build.
 set -eu
 : "${STRATA_BUNDLE_SHA256:?}" "${STRATA_BUNDLE_VERSION:?}"
 cd /tmp/strata

@@ -1,5 +1,6 @@
 """Build-time downloads with retries (connections from the build cluster to github.com drop intermittently).
-The same script as images/rlinf-workshop/fetch.py; the agents image uses its `file` mode for the vLLM ROCm wheels and Node.js.
+The same script as images/rlinf-workshop/fetch.py; the Agents images (agents-cpu, agents-qwen38-flash-next: the same
+file in both, tools/check_agents_shared.py) use its `file` mode for Node.js.
 
     python3 fetch.py src  <owner/repo> <40-hex commit> <dest dir>     # GitHub source tarball via codeload
     python3 fetch.py file <sha256> <dest file> <url> [<url> ...]      # first URL that works, checked against sha256

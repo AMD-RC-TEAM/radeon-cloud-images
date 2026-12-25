@@ -1,0 +1,8 @@
+# Release settings for this image (read by tools/release.py and tools/upstream_check.py).
+name: agents-qwen38-flash-next
+rc_repo: rc/agents-qwen38-flash-next
+catalog_row: "Radeon Cloud Agents (Qwen3.8-Flash-Next)"   # label only: not a notebook catalog image; Agents chooses releases in /agents-admin
+smoke: agents-qwen38-flash-next
+upstream:
+  # Stay on exactly ROCm 7.2.1: the Strata engine binaries are built and measured against its libraries.
+  tag_regex: '^7\.2\.1-complete$'
