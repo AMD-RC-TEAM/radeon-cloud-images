@@ -26,7 +26,7 @@ done
 echo "no model server: no /opt/rocm, /opt/b0, /opt/strata, /opt/vllm"
 
 # ---- 2. Harnesses and tools ----
-for a in claude codex opencode dsh; do
+for a in claude codex opencode dsh codebuddy; do
   want=$(python3 -c 'import json,sys; print(json.load(open("/opt/agents/versions.json"))[sys.argv[1]])' "$a")
   got=$(timeout 120 "/opt/agents/bin/$a" --version 2>&1) || { echo "$got"; echo "FAIL: $a --version"; exit 1; }
   grep -qF -- "$want" <<<"$got" || { echo "FAIL: $a --version printed '$got', want $want"; exit 1; }
@@ -43,6 +43,39 @@ printf 'int main(void){return 0;}\n' > "$t/a.c" && gcc -o "$t/a" "$t/a.c" && "$t
 bad=$(find /opt -xdev ! -type l -perm -0002 2>/dev/null | head -5)
 [ -z "$bad" ] || { echo "FAIL: world-writable under /opt: $bad"; exit 1; }
 echo "/opt: nothing world-writable"
+
+# Exercise the native loopback gateway without signing in or calling a model.
+python3 - <<'PY'
+import os, subprocess, tempfile, time, urllib.request
+
+with tempfile.TemporaryDirectory() as home:
+    env = dict(os.environ, HOME=home, CODEBUDDY_CONFIG_DIR=home + "/config", DISABLE_AUTOUPDATER="1")
+    with subprocess.Popen(["/opt/agents/bin/codebuddy", "--serve", "--agent", "cli",
+                           "--host", "127.0.0.1", "--port", "4098", "--base-path", "/smoke/p/4098",
+                           "--auth", "password"], cwd=home, env=env,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT) as server:
+        try:
+            client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            for _ in range(60):
+                if server.poll() is not None:
+                    raise SystemExit("WorkBuddy Code exited before serving its web UI")
+                try:
+                    with client.open("http://127.0.0.1:4098/smoke/p/4098/", timeout=2) as page:
+                        if page.headers.get_content_type() == "text/html" and b"<html" in page.read(512).lower():
+                            break
+                except OSError:
+                    pass
+                time.sleep(1)
+            else:
+                raise SystemExit("WorkBuddy Code web UI did not start")
+        finally:
+            server.terminate()
+            try:
+                server.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                server.kill()
+PY
+echo "WorkBuddy Code: native web UI started"
 
 # ---- 3. The supervisor ----
 /opt/agents/venv/bin/python -c 'import radeon_agents.supervisor.main, radeon_agents.supervisor.ssh, json; print("supervisor imports:", json.load(open("/opt/agents/app/release.json")))'
