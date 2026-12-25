@@ -1,0 +1,9 @@
+# Packages the server needs that the bundle's control/requirements.txt leaves optional: serve/structured.py validates a
+# strict json_schema response only when jsonschema (4.18+, referencing.Registry) is importable; without it a schema-
+# violating answer is returned with 200. Pinned with their dependencies (pip check runs after the install).
+jsonschema==4.26.0
+referencing==0.37.0
+jsonschema-specifications==2025.9.1
+rpds-py==2026.9.1
+attrs==26.1.0
+typing-extensions==4.16.0
