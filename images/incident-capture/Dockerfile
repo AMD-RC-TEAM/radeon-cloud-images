@@ -1,7 +1,7 @@
 # incident-capture: rc-ops' GPU-fault capture image (gpu-kernwatch/incident_capture.sh, owner D-20261208-12) = the
 # rocm/pytorch image the capture script already uses, plus a pinned py-spy for `py-spy dump --nonblocking --pid <pid>`
 # (read-only stack dumps of the faulting process; never pauses it). Not a catalog image.
-FROM docker.io/rocm/pytorch:rocm10.0_ubuntu26.04_py3.14_pytorch_release_2.13.0@sha256:8ccd7b7e5a313596a0d431f28fcc0a9e008629243bae3a05905db18d6e9ffccb
+FROM docker.io/rocm/pytorch:rocm10.0_ubuntu26.04_py3.14_pytorch_release_2.13.0@sha256:3174cb7061d94c427da96c0edef4adea28046fa3f3b2ff3948dc4e995665ff8c
 
 # py-spy 0.4.4, the official PyPI wheel (the binary lives in its .data/scripts). The wheel is fetched by hash from the
 # build's pip index (pip --require-hashes), and the extracted binary is checked against its own sha256 before it is
