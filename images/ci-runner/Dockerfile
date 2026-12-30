@@ -1,7 +1,7 @@
 # ci-runner: the self-hosted GitHub Actions runner for this repository (radeon-images-runner*), with every tool its
 # start script used to download at each start baked in and pinned, so the runner starts with no network access other
 # than GitHub itself (A2-20261213-15: move the runners to nodes without general egress). Not a catalog image.
-FROM ghcr.io/actions/actions-runner:2.337.0@sha256:e5496277be5d09bc968b3d64911b74e219ac4a3f2edce956a3ecf9271bea1ef4
+FROM ghcr.io/actions/actions-runner:2.339.1@sha256:c42d2486c3e48af611257202bf1616cceaa916d5b56d5a1c84a5a138d206e84f
 
 USER root
 # kubectl v1.31.5, crane v0.20.2 and the pip 24.3.1 wheel come from a pinned build input, not the internet: the cluster's egress (~24 KB/s)
