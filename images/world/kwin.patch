@@ -1,0 +1,120 @@
+--- /work/ABot-World/abot_world/iris/wan/modules/causal_model.py	2026-12-01 12:34:01.284996739 +0000
++++ /work/wm4opt/ABot-World/abot_world/iris/wan/modules/causal_model.py	2026-12-02 11:09:40.483164520 +0000
+@@ -206,6 +206,33 @@
+ # Keep roped positions well below the 1024-entry rotary table. Comparable in
+ # magnitude to the absolute-RoPE path for short runs, so quality is unaffected.
+ _REL_ROPE_REBASE_MAX_POS = int(os.environ.get("REL_ROPE_REBASE_MAX_POS", "256"))
++# Window-key cache for the relative-RoPE path when opt E is off (reference
++# tokens present). Same window-local frame ids and the same float64 rotation
++# as relative_rope_apply, so the attention inputs are bit-identical; only the
++# keys that changed since the last forward are re-roped (the whole window after
++# a roll, otherwise just the block being denoised), and K/V are passed as views
++# of contiguous [ref | window] buffers instead of being concatenated.
++_KWIN_CACHE_ENABLED = os.environ.get("ABOT_KWIN_CACHE", "1") != "0"
++_KWIN_FREQS_CACHE: dict = {}
++
++
++@torch.amp.autocast('cuda', enabled=False)
++def _rel_rope_rows(x, freqs_rows):
++    seq_len, n = x.size(1), x.size(2)
++    x_c = torch.view_as_complex(x[0].to(torch.float64).reshape(seq_len, n, -1, 2))
++    return torch.view_as_real(x_c * freqs_rows).flatten(2).unsqueeze(0).float()
++
++
++def _window_freqs(freqs, frames, h, w, device):
++    key = (int(frames), int(h), int(w), str(device), freqs.data_ptr())
++    rows = _KWIN_FREQS_CACHE.get(key)
++    if rows is None:
++        t_index = torch.clamp(torch.arange(frames, device=device, dtype=torch.long), min=0, max=20)
++        rows = _get_relative_freqs_i(freqs, frames, h, w, t_index, device)
++        _KWIN_FREQS_CACHE[key] = rows
++    return rows
++
++
+ _REL_ROPE_DEBUG = os.environ.get("REL_ROPE_DEBUG", "0").lower() in {"1", "true", "yes", "on"}
+ _REL_ROPE_DEBUG_LIMIT = int(os.environ.get("REL_ROPE_DEBUG_LIMIT", "50"))
+ _REL_ROPE_DEBUG_COUNT = 0
+@@ -351,6 +378,59 @@
+             )
+             raise
+ 
++    def _kwin_attention(self, q, v, kv_cache, freqs, grid_sizes, frame_seqlen, ref_token_len,
++                        query_ref_token_len, ref_info, recent_start, local_start_index, local_end_index):
++        k_raw = kv_cache["k_raw"]
++        k_win = kv_cache.get("k_win")
++        if k_win is None or k_win.shape != k_raw.shape:
++            k_win = kv_cache["k_win"] = torch.empty_like(k_raw)
++            kv_cache["kwin_state"] = None
++            kv_cache["kwin_ref"] = None
++
++        h, w = (int(s) for s in grid_sizes[0, 1:].tolist())
++        visible = local_end_index - recent_start
++        rows = _window_freqs(freqs, visible // frame_seqlen, h, w, q.device)
++
++        state = kv_cache.get("kwin_state")
++        if state is not None and state[0] == recent_start and recent_start <= local_start_index <= state[1]:
++            lo = local_start_index
++        else:
++            lo = recent_start
++        k_win[:, lo:local_end_index] = _rel_rope_rows(
++            k_raw[:, lo:local_end_index], rows[lo - recent_start:visible]).type_as(v)
++        kv_cache["kwin_state"] = (recent_start, local_end_index)
++
++        query_parts = []
++        if ref_token_len > 0:
++            if ref_info["num_slots"] <= 0 or ref_info["tokens_per_slot"] <= 0 or ref_info["grid"] is None:
++                raise RuntimeError("Ref cache write requested but ref RoPE metadata is incomplete.")
++            ref_freqs = _build_ref_freqs(
++                freqs=freqs,
++                num_slots=ref_info["num_slots"],
++                tokens_per_slot=ref_info["tokens_per_slot"],
++                ref_grid=ref_info["grid"],
++                device=q.device,
++            )
++            if query_ref_token_len > 0 or kv_cache.get("kwin_ref") != ref_token_len:
++                k_win[:, :ref_token_len] = rope_apply_with_refimg(
++                    k_raw[:, :ref_token_len], ref_freqs, self.num_heads).type_as(v)
++                kv_cache["kwin_ref"] = ref_token_len
++            if query_ref_token_len > 0:
++                query_parts.append(rope_apply_with_refimg(
++                    q[:, :query_ref_token_len], ref_freqs, self.num_heads).type_as(v))
++        video_q = q[:, query_ref_token_len:]
++        query_parts.append(_rel_rope_rows(video_q, rows[visible - video_q.shape[1]:visible]).type_as(v))
++        roped_query = torch.cat(query_parts, dim=1) if len(query_parts) > 1 else query_parts[0]
++
++        if recent_start == ref_token_len:
++            attn_k = k_win[:, :local_end_index]
++            attn_v = kv_cache["v"][:, :local_end_index]
++        else:
++            attn_k = torch.cat([k_win[:, :ref_token_len], k_win[:, recent_start:local_end_index]], dim=1)
++            attn_v = torch.cat([kv_cache["v"][:, :ref_token_len],
++                                kv_cache["v"][:, recent_start:local_end_index]], dim=1)
++        return attention(roped_query, attn_k, attn_v)
++
+     def forward(
+             self,
+             x,  # [B, L, C]
+@@ -736,6 +816,7 @@
+                             kv_cache["k_roped"][:, sink_tokens:sink_tokens + num_rolled_tokens] = \
+                                 kv_cache["k_roped"][:,
+                                 sink_tokens + num_evicted_tokens:sink_tokens + num_evicted_tokens + num_rolled_tokens].clone()
++                        kv_cache["kwin_state"] = None
+ 
+                         local_end_index = kv_cache["local_end_index"].item() + cache_current_end - \
+                                           kv_cache["global_end_index"].item() - num_evicted_tokens
+@@ -787,7 +868,14 @@
+ 
+                     protected_video_tokens = max(0, sink_tokens - ref_token_len)
+ 
+-                    if not fast_rel:
++                    use_kwin = (not fast_rel and _KWIN_CACHE_ENABLED and protected_video_tokens == 0
++                                and frame_seqlen > 0 and visible_recent_tokens > 0)
++                    if use_kwin:
++                        x = self._kwin_attention(
++                            q, v, kv_cache, freqs, grid_sizes, frame_seqlen, ref_token_len,
++                            query_ref_token_len, ref_info, recent_start, local_start_index, local_end_index)
++                    elif not fast_rel:
++                        kv_cache["kwin_state"] = None
+                         video_key_parts = []
+                         video_value_parts = []
+                         if protected_video_tokens > 0:

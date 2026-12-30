@@ -117,11 +117,16 @@ def ensure_mirror(m):
 
 
 def context_files(m):
-    """Everything in the image directory except the release settings and the smoke script, plus the shared
-    SSH-environment script (with_keep_env_step).
+    """Everything in the image directory, subdirectories included (without __pycache__), except the release settings
+    and the smoke script, plus the shared SSH-environment script (with_keep_env_step).
     Returns sorted (name in the context, local path)."""
-    files = [(f, os.path.join(m["dir"], f)) for f in os.listdir(m["dir"])
-             if f not in ("image.yaml", "smoke.sh") and os.path.isfile(os.path.join(m["dir"], f))]
+    files = []
+    for top, dirs, names in os.walk(m["dir"]):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        for f in names:
+            name = os.path.relpath(os.path.join(top, f), m["dir"])
+            if name not in ("image.yaml", "smoke.sh") and os.path.isfile(os.path.join(top, f)):
+                files.append((name, os.path.join(top, f)))
     return sorted(files + [(KEEP_ENV_NAME, KEEP_ENV_SCRIPT)])
 
 
