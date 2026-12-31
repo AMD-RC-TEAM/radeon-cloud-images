@@ -1,0 +1,8 @@
+# Release settings for this image (read by tools/release.py and tools/upstream_check.py).
+name: agents-qwen4-35b-a3b
+rc_repo: rc/agents-qwen4-35b-a3b
+catalog_row: "Radeon Cloud Agents (Qwen4-35B-A3B)"   # label only: not a notebook catalog image; Agents chooses releases in /agents-admin
+smoke: agents-qwen4-35b-a3b
+upstream:
+  # Stay on exactly ROCm 7.2.4: the y-stack engine bundle is built and checked against its libraries (as images/tf-strata).
+  tag_regex: '^7\.2\.4-complete$'
