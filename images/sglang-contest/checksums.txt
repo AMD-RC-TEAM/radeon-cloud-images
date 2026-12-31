@@ -1,0 +1,7 @@
+d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433  gguf/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4  gguf/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf
+fa5c7fb06ab489f810663114f507c0473460162d89721c3b6b85081a1b65da4f  token/tokenizer-compat/chat_template.jinja
+c816d8f77053cf52c4e3f7eca130460b3f6cc72c1eac31bb0251db38a86a75dd  token/tokenizer-compat/merges.txt
+acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e  token/tokenizer-compat/tokenizer.json
+21cbc1e03ec4c0fe7b5c6d6a575000c6cb30839a0149d5eaf7262a05ad4fbb5c  token/tokenizer-compat/tokenizer_config.json
+af00aa80af1c7596b813f6f4123ffc70791aeafcf903f66dc5506cf8d93b7b42  token/tokenizer-compat/vocab.json
