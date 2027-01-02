@@ -11,7 +11,7 @@
 # Base: the official Ubuntu 24.04 image, pinned by the digest of its linux/amd64 manifest as images/nginx pins its
 # Docker Hub base (a non-GPU image needs no ROCm base). Ubuntu 24.04 because the supervisor's Python lock is made for
 # its Python 3.12, the same as in images/agents-qwen38-flash-next. This is noble-20261120.1 (pushed 12-03).
-FROM docker.io/library/ubuntu:24.04@sha256:b7521181b30c566b297c6b60a0a59124213353c05552c67c76285ffef2866486
+FROM docker.io/library/ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
 # Mirrors, as measured for images/agents-qwen38-flash-next (see there): Huawei Cloud for Ubuntu and PyPI.
 ARG APT_MIRROR=mirrors.huaweicloud.com
